@@ -130,7 +130,7 @@ Unicidad: **Grupo + Código** (unique together, #908328, #908329).
 | C7 | **Valor total del proceso** = Costo directo + Σ Adm + Σ Util. El reajuste se reporta aparte como «Valor estimado de reajuste» | #1094479 C7 |
 | C8 | **% participación (documento)** = Valor total ítem / Valor total del proceso | #1094479 nota (b) |
 | C9 | Normalización de subgrupo: minúsculas, sin espacios extremos y espacios internos colapsados; se muestra el texto del primer ítem registrado | #1094478 |
-| C10 | Porcentajes de plantilla: `"18,63%"` ⇒ 0,1863; número ≤ 1 ⇒ fracción; número > 1 ⇒ ÷ 100 | #1036632, #1056727 (decisión del piloto) |
+| C10 | Porcentajes de plantilla: `"18,63%"` ⇒ 0,1863; número ≤ 1 ⇒ fracción; número > 1 ⇒ ÷ 100; fuera de 0–100 % ⇒ inválido | #1036632, #1056727 (decisión del piloto) |
 
 Orden de la grilla: Grupo (alfabético, vacíos al final) → Subgrupo (alfabético) →
 % participación desc. (#1094478 C1). Pestañas del paso 2 en orden alfabético (#1035988).
@@ -227,7 +227,7 @@ se avanza.
 
 | Validación | Regla | Aplica a |
 |---|---|---|
-| A — Valor referencia | Todos los ítems con Precio referente unitario > 0 | todos |
+| A — Valor referencia | Precio referente unitario > 0 (ítems BIN con fuente Aplicativo de bienes admiten 0) | todos |
 | B — Todos con APU | Cada ítem tiene ≥ 1 APU disponible en la BD | SER/OBR |
 | Selección APU | Ítem con APU disponibles pero ninguno seleccionado | SER/OBR (B, C; en D lo cubre «D — Valor APU») |
 | C — Pareto homologado | Ítem Pareto con APU seleccionado de tipo HOMOLOGADO | SER/OBR Pareto |

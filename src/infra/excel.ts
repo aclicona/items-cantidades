@@ -18,8 +18,10 @@ function descargar(buffer: ArrayBuffer, nombre: string): void {
   const enlace = document.createElement('a');
   enlace.href = url;
   enlace.download = nombre;
+  document.body.appendChild(enlace);
   enlace.click();
-  URL.revokeObjectURL(url);
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Plantilla vacía (sin ítems) o con los datos actuales (#908329, #941758). */
@@ -61,7 +63,8 @@ function valorCelda(valor: ExcelJS.CellValue): unknown {
   if (valor === null || valor === undefined) return null;
   if (typeof valor !== 'object') return valor;
   if (valor instanceof Date) return valor.toISOString();
-  if ('result' in valor) return valor.result ?? null;
+  if ('error' in valor) return null;
+  if ('result' in valor) return valorCelda((valor.result ?? null) as ExcelJS.CellValue);
   if ('richText' in valor) return valor.richText.map((t) => t.text).join('');
   if ('text' in valor) return valor.text;
   return null;

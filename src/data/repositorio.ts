@@ -35,6 +35,23 @@ const PREFIJO = 'genia-items-cantidades:';
 
 export class ErrorRepositorio extends Error {}
 
+function esItem(valor: unknown): boolean {
+  if (typeof valor !== 'object' || valor === null) return false;
+  const i = valor as Record<string, unknown>;
+  const finito = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
+  return (
+    typeof i.id === 'string' &&
+    typeof i.grupo === 'string' &&
+    typeof i.subgrupo === 'string' &&
+    typeof i.observaciones === 'string' &&
+    typeof i.moneda === 'string' &&
+    ['BIN', 'SER', 'OBR'].includes(i.clasificacion as string) &&
+    finito(i.codigo) &&
+    finito(i.cantidad) &&
+    finito(i.trm)
+  );
+}
+
 function esEstadoProceso(valor: unknown): valor is EstadoProceso {
   if (typeof valor !== 'object' || valor === null) return false;
   const v = valor as Record<string, unknown>;
@@ -45,6 +62,8 @@ function esEstadoProceso(valor: unknown): valor is EstadoProceso {
     typeof v.estado === 'string' &&
     Array.isArray(v.items) &&
     typeof v.aiu === 'object' &&
+    v.aiu !== null &&
+    (v.items as unknown[]).every(esItem) &&
     Array.isArray(v.adjuntos) &&
     Array.isArray(v.historial)
   );

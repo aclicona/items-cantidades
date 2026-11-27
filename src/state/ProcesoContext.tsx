@@ -49,8 +49,8 @@ export function ProcesoProvider({ procesos, catalogo, children }: Props) {
       })
       .catch((e: Error) => {
         if (!activo) return;
-        cargado.current = true;
-        setError(e.message);
+        // No se habilita el guardado: evita sobrescribir el registro que falló al cargar.
+        setError(`${e.message}. Use «Reiniciar proceso de demostración» para descartar los datos guardados.`);
         setGuardado('error');
       });
     return () => {
@@ -93,6 +93,8 @@ export function ProcesoProvider({ procesos, catalogo, children }: Props) {
 
   const reiniciar = useCallback(async () => {
     await procesos.eliminar(estado.datos.crw);
+    cargado.current = true;
+    setError(null);
     dispatch({ type: 'CARGAR', estado: estadoInicial(estado.datos) });
   }, [procesos, estado.datos]);
 

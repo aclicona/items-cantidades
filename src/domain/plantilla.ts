@@ -72,10 +72,9 @@ const texto = (v: unknown): string => (v === null || v === undefined ? '' : Stri
 /** Celda numérica: vacío → null; texto con coma decimal admitido; inválido → NaN. */
 export function numero(v: unknown): number | null {
   if (v === null || v === undefined) return null;
-  if (typeof v === 'number') return v;
-  const t = String(v).trim();
-  if (t === '') return null;
-  return Number(t.replace(/\s/g, '').replace(',', '.'));
+  const n = typeof v === 'number' ? v : Number(String(v).trim().replace(/\s/g, '').replace(',', '.'));
+  if (typeof v !== 'number' && String(v).trim() === '') return null;
+  return Number.isFinite(n) ? n : Number.NaN;
 }
 
 function parsearCodigo(v: unknown): number | null {
@@ -182,8 +181,16 @@ export function procesarPlantilla(
       rechazar(`En el grupo ${grupoMixto} todos los ítems deben tener subgrupo o ninguno`);
       continue;
     }
+    const pctInvalido = (['administración', 'utilidad'] as const).find((nombre) => {
+      const crudo = fila.valores[`Porcentaje ${nombre}`];
+      return texto(crudo) !== '' && parsearPorcentaje(crudo) === null;
+    });
+    if (pctInvalido !== undefined) {
+      rechazar(`El porcentaje de ${pctInvalido} debe estar entre 0% y 100%`);
+      continue;
+    }
     const item = construirItem(fila, articulo, fuente, nuevoId());
-    const [primerError] = validarItem(item, [...existentes, ...validos]);
+    const [primerError] = validarItem(item, existentes.concat(validos));
     if (primerError !== undefined) {
       rechazar(primerError);
       continue;

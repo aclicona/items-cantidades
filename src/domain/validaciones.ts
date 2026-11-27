@@ -18,6 +18,8 @@ export function determinarMetodologia(datos: DatosProceso): Metodologia {
 }
 
 const CAMPOS_NUMERICOS: ReadonlyArray<[keyof Item, string]> = [
+  ['valorApuHomologado', 'Valor APU homologado'],
+  ['valorApuGenerico', 'Valor APU genérico'],
   ['valorAplicativoBienes', 'Valor aplicativo de bienes'],
   ['valorOtrasFuentesInternas', 'Valor otras fuentes internas'],
   ['valorFuenteExterna', 'Valor fuente externa'],
@@ -34,9 +36,9 @@ export function validarItem(item: Item, existentes: readonly Item[]): readonly s
   if (grupo.length > MAX_GRUPO) errores.push('El grupo o zona supera 256 caracteres');
   if (subgrupo !== '' && grupo === '') errores.push('Para asignar un subgrupo, primero seleccione el Grupo o zona.');
   if (subgrupo.length > MAX_SUBGRUPO) errores.push('El subgrupo supera 100 caracteres');
-  if (!(item.cantidad > 0)) errores.push('La cantidad debe ser mayor que cero');
+  if (!(Number.isFinite(item.cantidad) && item.cantidad > 0)) errores.push('La cantidad debe ser mayor que cero');
   if (!/^[A-Za-z]{3}$/.test(item.moneda)) errores.push('La moneda debe tener 3 caracteres');
-  if (!(item.trm > 0)) errores.push('La TRM debe ser mayor que cero');
+  if (!(Number.isFinite(item.trm) && item.trm > 0)) errores.push('La TRM debe ser mayor que cero');
 
   for (const [campo, etiqueta] of CAMPOS_NUMERICOS) {
     const valor = item[campo];
@@ -207,7 +209,10 @@ export function validarContinuidad(
     resultado(
       'A',
       'Valor Referencia',
-      items.filter((i) => precioReferenteUnitario(i) === null),
+      items.filter((i) => {
+        const precio = precioReferenteUnitario(i);
+        return precio === null || (i.clasificacion === 'BIN' ? precio < 0 : precio <= 0);
+      }),
       "Todos los ítems tienen el campo 'Precio Referente Unitario' diligenciado.",
       (n) => `Hay ${n} ítem(s) sin 'Precio Referente Unitario' diligenciado:`,
     ),

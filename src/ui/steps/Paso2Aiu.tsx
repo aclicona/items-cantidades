@@ -19,7 +19,7 @@ export function Paso2Aiu() {
   const configurar = (bloque: BloqueAiu, cambio: Partial<ConfigAiu>) =>
     dispatch({ type: 'CONFIGURAR_AIU', clave: bloque.clave, config: { ...bloque.config, ...cambio } });
 
-  const leerPct = (texto: string) => redondear2(Math.max(0, leerNumero(texto) ?? 0)) / 100;
+  const leerPct = (texto: string) => redondear2(Math.min(100, Math.max(0, leerNumero(texto) ?? 0))) / 100;
 
   if (bloques.length === 0) {
     return (
@@ -83,6 +83,7 @@ export function Paso2Aiu() {
                       <input
                         type="number"
                         min={0}
+                        max={100}
                         step="0.01"
                         aria-label={`% administración ${b.clave}`}
                         disabled={!editable || !aiu}
@@ -94,6 +95,7 @@ export function Paso2Aiu() {
                       <input
                         type="number"
                         min={0}
+                        max={100}
                         step="0.01"
                         aria-label={`% utilidad ${b.clave}`}
                         disabled={!editable || !aiu}

@@ -46,6 +46,11 @@ export function claveAiu(item: Pick<Item, 'grupo' | 'subgrupo' | 'clasificacion'
 
 /** C10: "18,63%" → 0.1863; ≤ 1 → fracción; > 1 → ÷ 100. */
 export function parsearPorcentaje(entrada: unknown): number | null {
+  const valor = porcentajeSinRango(entrada);
+  return valor === null || valor < 0 || valor > 1 ? null : valor;
+}
+
+function porcentajeSinRango(entrada: unknown): number | null {
   if (entrada === null || entrada === undefined) return null;
   if (typeof entrada === 'number') {
     if (!Number.isFinite(entrada)) return null;
@@ -70,15 +75,17 @@ export function calcularPareto(items: readonly Item[]): ReadonlySet<string> {
     .filter((c) => c.valor > 0)
     .sort((a, b) => b.valor - a.valor || a.codigo - b.codigo);
 
-  const base = candidatos.reduce((suma, c) => suma + c.valor, 0);
+  // Aritmética en centavos enteros para evitar deriva de flotantes en el umbral.
+  const centavos = (v: number) => Math.round(v * 100);
+  const base = candidatos.reduce((suma, c) => suma + centavos(c.valor), 0);
   if (base === 0) return new Set();
 
   const seleccion = new Set<string>();
   let acumulado = 0;
   for (const c of candidatos) {
-    if (acumulado / base >= UMBRAL_PARETO) break;
+    if (acumulado * 100 >= base * UMBRAL_PARETO * 100) break;
     seleccion.add(c.id);
-    acumulado += c.valor;
+    acumulado += centavos(c.valor);
   }
   return seleccion;
 }
@@ -157,7 +164,7 @@ export function compararTexto(a: string, b: string): number {
   if (a === b) return 0;
   if (a === '') return 1;
   if (b === '') return -1;
-  return a.localeCompare(b, 'es', { sensitivity: 'base' });
+  return a.localeCompare(b, 'es', { sensitivity: 'base' }) || (a < b ? -1 : 1);
 }
 
 /** Orden de grilla: Grupo → Subgrupo → valor total desc. (≡ % participación) → código. */

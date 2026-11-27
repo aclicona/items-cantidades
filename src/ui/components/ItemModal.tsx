@@ -162,7 +162,10 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
               value={b.codigo}
               inputMode="numeric"
               disabled={item !== null}
-              onChange={(e) => cambiar('codigo', e.target.value)}
+              onChange={(e) => {
+                cambiar('codigo', e.target.value);
+                setArticulo(null);
+              }}
               onKeyDown={(e) => e.key === 'Enter' && buscar()}
               aria-invalid={errorCodigo !== null}
             />
@@ -198,7 +201,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
         <label className="campo">
           <span>Moneda</span>
           <select value={b.moneda} onChange={(e) => cambiar('moneda', e.target.value)}>
-            {MONEDAS.map((m) => (
+            {[...new Set([...MONEDAS, b.moneda])].map((m) => (
               <option key={m}>{m}</option>
             ))}
           </select>
