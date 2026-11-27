@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { CategoriaAdjunto } from '../../domain/types';
-import { ETIQUETA_ESTADO } from '../../domain/types';
 import { MAX_ADJUNTOS_BYTES, validarFinalizacion } from '../../domain/validaciones';
 import { useProceso } from '../../state/ProcesoContext';
+import { EstadoIndicador } from '../components/EstadoIndicador';
 import { nuevoId } from '../format';
 
 const ETIQUETA_CATEGORIA: Readonly<Record<CategoriaAdjunto, string>> = {
@@ -153,7 +153,9 @@ export function Paso5Documentos() {
                 <tr key={`${h.fecha}-${h.decision}`}>
                   <td>{new Date(h.fecha).toLocaleString('es-CO')}</td>
                   <td>{h.rol}</td>
-                  <td>{h.decision}</td>
+                  <td>
+                    <EstadoIndicador valor={h.decision} />
+                  </td>
                   <td>{h.comentario}</td>
                 </tr>
               ))}
@@ -161,7 +163,9 @@ export function Paso5Documentos() {
           </table>
         </>
       )}
-      <p className="ayuda">Estado actual del módulo: {ETIQUETA_ESTADO[estado.estado]}</p>
+      <p className="ayuda">
+        Estado actual del módulo: <EstadoIndicador valor={estado.estado} />
+      </p>
     </section>
   );
 }

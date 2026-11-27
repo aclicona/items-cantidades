@@ -5,6 +5,7 @@ import { ETIQUETA_ESTADO } from '../domain/types';
 import { determinarMetodologia } from '../domain/validaciones';
 import { useProceso, type Rol } from '../state/ProcesoContext';
 import { esEditable } from '../state/reducer';
+import { EstadoIndicador } from './components/EstadoIndicador';
 import { Confirmar } from './components/Modal';
 import { moneda } from './format';
 import { Paso1Listado } from './steps/Paso1Listado';
@@ -25,7 +26,9 @@ function Encabezado() {
         <span className="encabezado__modulo">Estudios previos · Ítems y cantidades</span>
       </div>
       <div className="encabezado__estado">
-        <span className={`insignia insignia--${estado.estado.toLowerCase()}`}>Estado del documento: {ETIQUETA_ESTADO[estado.estado]}</span>
+        <span className="encabezado__documento" data-estado={estado.estado}>
+          Estado del documento: <EstadoIndicador valor={estado.estado} />
+        </span>
         <span className={guardado === 'error' ? 'texto-error' : 'ayuda'}>{TEXTO_GUARDADO[guardado]}</span>
         <label className="filtro">
           <span>Rol</span>

@@ -6,6 +6,10 @@ import { leerNumero, moneda } from '../format';
 
 const ETIQUETA_CLASIFICACION = { BIN: 'Bienes', SER: 'Servicios', OBR: 'Obra' } as const;
 const SIN_GRUPO = '(sin grupo)';
+const MODALIDADES: ReadonlyArray<[ConfigAiu['modalidad'], string]> = [
+  ['TODO_COSTO', 'A todo costo'],
+  ['AIU', 'Administración y utilidad'],
+];
 
 /** Paso 2 — Administración y utilidad por Grupo + Subgrupo + Clasificación (#930428, #1094479, #1035988). */
 export function Paso2Aiu() {
@@ -74,10 +78,21 @@ export function Paso2Aiu() {
                     </td>
                     <td className="num">{moneda(b.costoDirecto)}</td>
                     <td>
-                      <select aria-label={`Modalidad ${b.clave}`} disabled={!editable} value={b.config.modalidad} onChange={(e) => configurar(b, { modalidad: e.target.value as ConfigAiu['modalidad'] })}>
-                        <option value="TODO_COSTO">A todo costo</option>
-                        <option value="AIU">Administración y utilidad</option>
-                      </select>
+                      <div className="opciones" role="radiogroup" aria-label={`Modalidad ${b.clave}`}>
+                        {MODALIDADES.map(([valor, etiqueta]) => (
+                          <label key={valor} className="radio">
+                            <input
+                              type="radio"
+                              name={`modalidad-${b.clave}`}
+                              value={valor}
+                              disabled={!editable}
+                              checked={b.config.modalidad === valor}
+                              onChange={() => configurar(b, { modalidad: valor })}
+                            />
+                            {etiqueta}
+                          </label>
+                        ))}
+                      </div>
                     </td>
                     <td>
                       <input
