@@ -1,4 +1,6 @@
-import type { ResultadoContinuidad } from '../../domain/validaciones';
+import { SquareCheck, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { AmbitoValidacion, ResultadoContinuidad } from '../../domain/validaciones';
 import { Modal } from './Modal';
 
 interface Props {
@@ -6,38 +8,74 @@ interface Props {
   readonly onCerrar: () => void;
 }
 
-/** Panel de validaciones por metodología (#1060517, #1084527). */
+const PESTANAS: ReadonlyArray<[AmbitoValidacion, string]> = [
+  ['PRESUPUESTO', 'Validaciones de presupuesto'],
+  ['ITEMS', 'Validaciones de ítems'],
+];
+
+/** Panel de validaciones V2: pestañas «presupuesto» e «ítems» (#1060517, #1084527). */
 export function ValidacionesModal({ resultado, onCerrar }: Props) {
+  const [pestana, setPestana] = useState<AmbitoValidacion>('PRESUPUESTO');
+
+  // Mejora UX: abre en la pestaña que tiene incumplimientos.
+  useEffect(() => {
+    if (!resultado) return;
+    const conError = resultado.resultados.find((r) => !r.cumple);
+    setPestana(conError?.ambito ?? 'PRESUPUESTO');
+  }, [resultado]);
+
   if (!resultado) return null;
+  const visibles = resultado.resultados.filter((r) => r.ambito === pestana);
+  const fallas = (ambito: AmbitoValidacion) => resultado.resultados.filter((r) => r.ambito === ambito && !r.cumple).length;
+
   return (
     <Modal
       abierto
       ancho="amplio"
-      titulo={`Validaciones del presupuesto — Metodología tipo ${resultado.metodologia}`}
+      titulo={`Validaciones — Metodología tipo ${resultado.metodologia}`}
       onCerrar={onCerrar}
       pie={
         <button type="button" className="boton" onClick={onCerrar}>
-          Entendido
+          Cerrar
         </button>
       }
     >
-      <p>No es posible continuar al paso 2 hasta corregir los incumplimientos.</p>
+      <div className="pestanas-pildora" role="tablist">
+        {PESTANAS.map(([ambito, etiqueta]) => {
+          const total = resultado.resultados.filter((r) => r.ambito === ambito).length;
+          return (
+            <button
+              key={ambito}
+              type="button"
+              role="tab"
+              aria-selected={pestana === ambito}
+              className={`pestana-pildora${pestana === ambito ? ' pestana-pildora--activa' : ''}`}
+              onClick={() => setPestana(ambito)}
+            >
+              {etiqueta} ({total}){fallas(ambito) > 0 && <span className="contador-error">{fallas(ambito)} por corregir</span>}
+            </button>
+          );
+        })}
+      </div>
       <ul className="validaciones">
-        {resultado.resultados.map((r) => (
+        {visibles.map((r) => (
           <li key={r.codigo} className={r.cumple ? 'validacion validacion--ok' : 'validacion validacion--error'}>
-            <strong>
-              {r.cumple ? '✅' : '❌'} {r.codigo.replace('_', '-')} — {r.titulo}:
-            </strong>{' '}
-            {r.detalle}
-            {!r.cumple && r.items.length > 0 && (
-              <ul>
-                {r.items.map((i) => (
-                  <li key={`${i.codigo}-${i.grupo}`}>
-                    • {i.codigo} - Grupo {i.grupo || '(sin grupo)'}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <span className="validacion__icono">{r.cumple ? <SquareCheck size={22} /> : <X size={24} strokeWidth={3} />}</span>
+            <div>
+              <strong>
+                {r.codigo.replace('_', '-')} — {r.titulo}:
+              </strong>{' '}
+              {r.detalle}
+              {!r.cumple && r.items.length > 0 && (
+                <ul className="validacion__items">
+                  {r.items.map((i) => (
+                    <li key={`${i.codigo}-${i.grupo}`}>
+                      • {i.codigo} - {i.grupo ? `Grupo ${i.grupo}` : 'Sin grupo'}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </li>
         ))}
       </ul>

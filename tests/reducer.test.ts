@@ -121,3 +121,41 @@ describe('validarFinalizacion (§10)', () => {
     expect(validarFinalizacion(vacio, sinApus)).toContain('El paso 1 tiene validaciones pendientes');
   });
 });
+
+describe('ASIGNAR_TRM (modal «Asignar TRM»)', () => {
+  test('registra la TRM por moneda y la aplica a los ítems de esa moneda', () => {
+    let s = reducer(conItems(), { type: 'GUARDAR_ITEM', item: crearItem({ id: 'usd', moneda: 'USD', trm: 1 }) });
+    s = reducer(s, { type: 'GUARDAR_ITEM', item: crearItem({ id: 'eur', moneda: 'EUR', trm: 1 }) });
+    const s2 = reducer(s, { type: 'ASIGNAR_TRM', trm: { USD: 4000 }, aplicarATodos: true });
+    expect(s2.trmPorMoneda).toEqual({ USD: 4000 });
+    expect(s2.items.find((i) => i.id === 'usd')?.trm).toBe(4000);
+    expect(s2.items.find((i) => i.id === 'eur')?.trm).toBe(1);
+    expect(s2.items.find((i) => i.id === 'a')?.trm).toBe(1);
+  });
+
+  test('con TRM particular por ítem no sobrescribe los ítems e ignora valores no positivos', () => {
+    const s = reducer(conItems(), { type: 'GUARDAR_ITEM', item: crearItem({ id: 'usd', moneda: 'USD', trm: 3900 }) });
+    const s2 = reducer(s, { type: 'ASIGNAR_TRM', trm: { USD: 4100, EUR: 0 }, aplicarATodos: false });
+    expect(s2.trmPorMoneda).toEqual({ USD: 4100 });
+    expect(s2.items.find((i) => i.id === 'usd')?.trm).toBe(3900);
+  });
+});
+
+describe('FIJAR_AIU_HABILITADO (paso 2)', () => {
+  test('«No» descarta porcentajes y memoria de cálculo de A&U', () => {
+    let s = conItems();
+    s = reducer(s, { type: 'FIJAR_AIU_HABILITADO', valor: true });
+    s = reducer(s, { type: 'CONFIGURAR_AIU', clave: claveAiu(s.items[0]), config: { modalidad: 'AIU', pctAdministracion: 0.1, pctUtilidad: 0 } });
+    s = reducer(s, { type: 'AGREGAR_ADJUNTO', adjunto: { id: 'm', nombre: 'm.xlsx', tamano: 1, categoria: 'MEMORIA_AIU' } });
+    expect(s.aiuHabilitado).toBe(true);
+    const no = reducer(s, { type: 'FIJAR_AIU_HABILITADO', valor: false });
+    expect(no.aiuHabilitado).toBe(false);
+    expect(no.aiu).toEqual({});
+    expect(no.adjuntos).toEqual([]);
+  });
+
+  test('la plantilla con porcentajes habilita A&U', () => {
+    const s = reducer(conItems(), { type: 'ANEXAR_ITEMS', items: [crearItem({ id: 'p', pctAdministracion: 0.2, pctUtilidad: 0.05 })] });
+    expect(s.aiuHabilitado).toBe(true);
+  });
+});

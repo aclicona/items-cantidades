@@ -7,13 +7,24 @@ import type { Apu, Articulo, Clasificacion } from '../domain/types';
 
 type Semilla = [codigo: number, descripcion: string, unidad: string, clasificacion: Clasificacion, apus?: Apu[]];
 
-const h = (codigo: number, valor: number, n = 1): Apu => ({ id: `APU-HOMOLOGADO-${codigo}-0${n}`, tipo: 'HOMOLOGADO', valor });
-const g = (codigo: number, valor: number, n = 1): Apu => ({ id: `APU-GENERICO-${codigo}-0${n}`, tipo: 'GENERICO', valor });
+const PLANTAS = ['AGUAS', 'GENERACION', 'T&D ENERGIA'] as const;
+const FECHAS = ['14-07-2026', '09-07-2026', '22-06-2026'] as const;
+const apu = (tipo: Apu['tipo'], codigo: number, valor: number, n: number): Apu => ({
+  id: `APU-${tipo === 'HOMOLOGADO' ? 'HOMOLOGADO' : 'GENERICO'}-${codigo}-0${n}`,
+  tipo,
+  valor,
+  planta: PLANTAS[(n - 1) % PLANTAS.length],
+  fecha: FECHAS[(n - 1) % FECHAS.length],
+});
+const h = (codigo: number, valor: number, n = 1): Apu => apu('HOMOLOGADO', codigo, valor, n);
+const g = (codigo: number, valor: number, n = 1): Apu => apu('GENERICO', codigo, valor, n);
 
 const SEMILLA: Semilla[] = [
   [408493, 'Excavación manual en material común', 'M3', 'SER', [g(408493, 19_500_000), h(408493, 20_000_000, 2)]],
   [408517, 'Relleno compactado con material seleccionado', 'M3', 'SER', [h(408517, 20_000_000)]],
   [408515, 'Concreto de 3000 psi para obras civiles', 'M3', 'SER', [g(408515, 6_000_000)]],
+  [408496, 'Estudio energético nivel detallado cuantificado para edificaciones', 'UN', 'SER', [g(408496, 129_600_000, 3), g(408496, 21_937_500, 2), g(408496, 76_789_440, 1)]],
+  [408527, 'Estudio básico de recuperación de calor', 'UN', 'SER', [h(408527, 220_704, 1), h(408527, 231_000, 2), g(408527, 198_500, 3)]],
   [408449, 'Tubería HD PE100 de 12 pulgadas', 'ML', 'BIN'],
   [408525, 'Transporte de materiales a obra', 'VIAJE', 'SER', [g(408525, 5_000_000)]],
   [408519, 'Diseño hidráulico de detalle', 'GL', 'SER', [h(408519, 5_000_000)]],
@@ -43,5 +54,5 @@ export const CATALOGO_SEMILLA: readonly Articulo[] = SEMILLA.map(([codigo, descr
   descripcion,
   unidadMedida,
   clasificacion,
-  apus: apus ?? [],
+  apus: (apus ?? []).map((a) => ({ ...a, descripcion: descripcion.toUpperCase() })),
 }));

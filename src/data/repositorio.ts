@@ -110,6 +110,13 @@ export const DATOS_DEMO: DatosProceso = {
   tractoSucesivo: false,
   categoriaAplicaApu: true,
   presupuestoUi: 150_000_000,
+  tipoContrato: 'Obra pública',
+  modalidad: 'Solicitud pública de ofertas',
+  plazoDias: 600,
+  smmlv: 105.6,
+  fechaInicioEjecucion: '2027/02/01',
+  fechaFinDocumentosPrevios: '2026/12/15',
+  categoria: 'Construcción de obras civiles de acueducto (dato de demostración)',
 };
 
 export function estadoInicial(datos: DatosProceso = DATOS_DEMO): EstadoProceso {

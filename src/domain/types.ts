@@ -7,6 +7,9 @@ export interface Apu {
   readonly id: string;
   readonly tipo: TipoApu;
   readonly valor: number;
+  readonly descripcion?: string;
+  readonly planta?: string;
+  readonly fecha?: string;
 }
 
 export interface Articulo {
@@ -28,13 +31,16 @@ export const FUENTES_PRECIO = [
 ] as const;
 export type FuentePrecio = (typeof FUENTES_PRECIO)[number];
 
+/** Fuentes ofrecidas en V2 (lista de SharePoint vigente: sin «Otro»). */
+export const FUENTES_V2: readonly FuentePrecio[] = FUENTES_PRECIO.filter((f) => f !== 'OTRO');
+
 export const ETIQUETA_FUENTE: Readonly<Record<FuentePrecio, string>> = {
   APU_HOMOLOGADO: 'Valor APU homologado',
-  APU_GENERICO: 'Valor APU genérico',
+  APU_GENERICO: 'Valor APU genéricos',
   APLICATIVO_BIENES: 'Valor aplicativo de bienes',
-  OTRAS_FUENTES_INTERNAS: 'Valor otras fuentes internas',
-  FUENTE_EXTERNA: 'Valor fuente externa',
-  CONSULTA_MERCADO: 'Valor consulta al mercado',
+  OTRAS_FUENTES_INTERNAS: 'Valor de referencia fuente interna',
+  FUENTE_EXTERNA: 'Valor de referencia fuente externa',
+  CONSULTA_MERCADO: 'Valor investigación del mercado',
   OTRO: 'Otro valor',
 };
 
@@ -96,6 +102,14 @@ export interface DatosProceso {
   readonly tractoSucesivo: boolean;
   readonly categoriaAplicaApu: boolean;
   readonly presupuestoUi: number;
+  // Datos informativos del panel «Información general» (opcionales por compatibilidad).
+  readonly tipoContrato?: string;
+  readonly modalidad?: string;
+  readonly plazoDias?: number;
+  readonly smmlv?: number;
+  readonly fechaInicioEjecucion?: string;
+  readonly fechaFinDocumentosPrevios?: string;
+  readonly categoria?: string;
 }
 
 export interface EstadoProceso {
@@ -107,6 +121,10 @@ export interface EstadoProceso {
   readonly tipoAceptacion: TipoAceptacion | null;
   readonly adjuntos: readonly Adjunto[];
   readonly historial: readonly RegistroRevision[];
+  /** TRM global por moneda extranjera (modal «Asignar TRM»). */
+  readonly trmPorMoneda?: Readonly<Record<string, number>>;
+  /** Respuesta a «¿Los ítems tienen administración y utilidad?» (paso 2). */
+  readonly aiuHabilitado?: boolean;
 }
 
 export const ETIQUETA_ACEPTACION: Readonly<Record<TipoAceptacion, string>> = {

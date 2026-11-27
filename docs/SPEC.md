@@ -314,3 +314,31 @@ servicios generados por `pac code add-data-source` (Dataverse o SQL) sin tocar `
 3. Clasificación `OBR`: ¿existe como tipo de artículo o Obra se modela como SER?
 4. Mensaje literal de la validación D (las HU #1084527 ajustan la regla y no se recuperó el texto
    completo).
+
+---
+
+## 15. Iteración V2 (UI de GenIA y ajustes funcionales)
+
+La V2 es la única versión del módulo. Cambios respecto a las secciones anteriores, tomados de capturas de la app en Power Apps,
+de la plantilla real `items_y_cantidades0021.xlsx` y del documento real `003-Ítems y cantidades (presupuestación) CRW326608.xlsx`:
+
+| Tema | Regla V2 |
+|---|---|
+| Plantilla | Encabezados reales: `Codigo del item`, `Valor APU genéricos`, `Valor fuente interna`, `Valor investigacion del mercado`, `TRM` tras el precio, `Código GIP APU Homologado`, `Código GIP APU Genérico`. Se aceptan también los encabezados anteriores |
+| Fuentes de precio | Lista de SharePoint vigente: Valor APU homologado, Valor APU genéricos, Valor aplicativo de bienes, Valor de referencia fuente interna, Valor de referencia fuente externa, Valor investigación del mercado. No existe «Otro» |
+| Código GIP | Selecciona el APU del ítem; si no existe para el ítem, la fila se rechaza y se cuenta en «Registros GIP no encontrados» |
+| Prioridad APU | Si el ítem tiene APU homologados disponibles, no se permite seleccionar un APU genérico |
+| SER/OBR | No registran valor en «Aplicativo de bienes» ni lo usan como fuente |
+| Validaciones | Modal con pestañas «Validaciones de presupuesto» (A, Subgrupo, B/C/D, Selección APU) y «Validaciones de ítems» (BIN con Aplicativo de bienes ≥ 0, justificación BIN) |
+| Paso 2 | Pregunta «¿Los ítems tienen administración y utilidad?»; con «Sí», porcentajes por Grupo + Subgrupo + Clasificación y carga de la memoria de cálculo en el mismo paso; «Cancelar administración y utilidad» descarta porcentajes y memoria |
+| Paso 3 | La memoria de cálculo del reajuste se carga en el paso 3 cuando el valor es > 0 |
+| Paso 4 | Tres tarjetas seleccionables |
+| Paso 5 | Carga de soportes, «Previsualizar» (pestañas Resumen / Ítems y cantidades / Documentos soporte) y «Guardar y finalizar» |
+| TRM | Modal «Asignar TRM»: valor global por moneda; opción de TRM particular por ítem |
+| Navegación | Saltar a una etapa no alcanzada muestra «Debe completar las etapas anteriores antes de ingresar a esta etapa»; cada «Continuar» confirma «Información guardada de manera exitosa» |
+| Documento | Hoja RESUMEN con 9 indicadores (incluye cantidad de ítems, número de grupos y «¿Estimación a partir de APU?»); hoja de ítems con encabezado de empresa/CRW/requeridor/fecha y bloque «VALORES DE REFERENCIA» |
+
+Mejoras de UX del piloto frente a la app actual: mensajes de error explícitos en lugar de botones deshabilitados sin explicación,
+pestañas de la previsualización arriba, filtro «Solo Pareto» y orden por % de participación en la grilla, columna Acciones fija
+con insignia de estado del APU, selección de todos los ítems visibles, desplazamiento horizontal nativo de la grilla y apertura del
+modal de validaciones en la pestaña con incumplimientos.

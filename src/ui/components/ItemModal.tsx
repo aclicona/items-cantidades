@@ -1,33 +1,38 @@
+import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { precioReferenteUnitario, valorTotalItem } from '../../domain/calculos';
-import type { Articulo, FuentePrecio, Item } from '../../domain/types';
-import { ETIQUETA_FUENTE, FUENTES_PRECIO } from '../../domain/types';
-import { validarItem } from '../../domain/validaciones';
+import { valorTotalItem } from '../../domain/calculos';
+import type { Apu, Articulo, FuentePrecio, Item, TipoApu } from '../../domain/types';
+import { ETIQUETA_FUENTE, FUENTES_V2 } from '../../domain/types';
+import { MSG_PRIORIDAD_HOMOLOGADO, validarItem } from '../../domain/validaciones';
 import { useProceso } from '../../state/ProcesoContext';
-import { leerNumero, moneda, nuevoId } from '../format';
+import { leerNumero, moneda, nuevoId, porcentaje } from '../format';
+import { Nota } from './Avisos';
 import { Modal } from './Modal';
+import { SeleccionarApuModal } from './SeleccionarApuModal';
+import { useToasts } from './Toasts';
 
 const MONEDAS = ['COP', 'USD', 'EUR'] as const;
 const FUENTES_APU: readonly FuentePrecio[] = ['APU_HOMOLOGADO', 'APU_GENERICO'];
 
 interface Borrador {
-  codigo: string;
-  grupo: string;
-  subgrupo: string;
-  moneda: string;
-  trm: string;
-  cantidad: string;
-  apuSeleccionadoId: string;
-  valorAplicativoBienes: string;
-  valorOtrasFuentesInternas: string;
-  valorFuenteExterna: string;
-  valorConsultaMercado: string;
-  fuentePrecio: FuentePrecio | '';
-  valorOtro: string;
-  observaciones: string;
+  readonly codigo: string;
+  readonly grupo: string;
+  readonly subgrupo: string;
+  readonly moneda: string;
+  readonly trm: string;
+  readonly cantidad: string;
+  readonly apuSeleccionadoId: string | null;
+  readonly valorAplicativoBienes: string;
+  readonly valorOtrasFuentesInternas: string;
+  readonly valorFuenteExterna: string;
+  readonly valorConsultaMercado: string;
+  readonly fuentePrecio: FuentePrecio | '';
+  readonly observaciones: string;
 }
 
-const txt = (v: number | null): string => (v === null ? '' : String(v));
+type CampoNumerico = 'cantidad' | 'trm' | 'valorAplicativoBienes' | 'valorOtrasFuentesInternas' | 'valorFuenteExterna' | 'valorConsultaMercado';
+
+const txt = (v: number | null | undefined): string => (v === null || v === undefined ? '' : String(v));
 
 function borradorDesde(item: Item | null): Borrador {
   return {
@@ -36,14 +41,13 @@ function borradorDesde(item: Item | null): Borrador {
     subgrupo: item?.subgrupo ?? '',
     moneda: item?.moneda ?? 'COP',
     trm: item ? String(item.trm) : '1',
-    cantidad: item ? String(item.cantidad) : '',
-    apuSeleccionadoId: item?.apuSeleccionadoId ?? '',
-    valorAplicativoBienes: txt(item?.valorAplicativoBienes ?? null),
-    valorOtrasFuentesInternas: txt(item?.valorOtrasFuentesInternas ?? null),
-    valorFuenteExterna: txt(item?.valorFuenteExterna ?? null),
-    valorConsultaMercado: txt(item?.valorConsultaMercado ?? null),
-    fuentePrecio: item?.fuentePrecio ?? '',
-    valorOtro: txt(item?.valorOtro ?? null),
+    cantidad: txt(item?.cantidad),
+    apuSeleccionadoId: item?.apuSeleccionadoId ?? null,
+    valorAplicativoBienes: txt(item?.valorAplicativoBienes),
+    valorOtrasFuentesInternas: txt(item?.valorOtrasFuentesInternas),
+    valorFuenteExterna: txt(item?.valorFuenteExterna),
+    valorConsultaMercado: txt(item?.valorConsultaMercado),
+    fuentePrecio: item?.fuentePrecio && item.fuentePrecio !== 'OTRO' ? item.fuentePrecio : '',
     observaciones: item?.observaciones ?? '',
   };
 }
@@ -65,12 +69,12 @@ function aItem(b: Borrador, articulo: Articulo, id: string, previo: Item | null)
     apuSeleccionadoId: apu?.id ?? null,
     valorApuHomologado: apu?.tipo === 'HOMOLOGADO' ? apu.valor : null,
     valorApuGenerico: apu?.tipo === 'GENERICO' ? apu.valor : null,
-    valorAplicativoBienes: leerNumero(b.valorAplicativoBienes),
+    valorAplicativoBienes: esBin ? leerNumero(b.valorAplicativoBienes) : null,
     valorOtrasFuentesInternas: leerNumero(b.valorOtrasFuentesInternas),
     valorFuenteExterna: leerNumero(b.valorFuenteExterna),
     valorConsultaMercado: leerNumero(b.valorConsultaMercado),
     fuentePrecio: b.fuentePrecio === '' ? null : b.fuentePrecio,
-    valorOtro: b.fuentePrecio === 'OTRO' ? leerNumero(b.valorOtro) : null,
+    valorOtro: null,
     observaciones: b.observaciones.trim(),
     pctAdministracion: previo?.pctAdministracion ?? null,
     pctUtilidad: previo?.pctUtilidad ?? null,
@@ -84,13 +88,16 @@ interface Props {
   readonly onGuardar: (item: Item) => void;
 }
 
-/** Modal Agregar / Editar ítem (#908328, #1094478, #1058847, #1054587, #1084477). */
+/** Modal Agregar / Editar ítem V2 (#908328, #1094478, #1058847, #1054587, #1084477). */
 export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
   const { estado, buscarArticulo } = useProceso();
+  const toasts = useToasts();
   const [b, setB] = useState<Borrador>(() => borradorDesde(item));
   const [articulo, setArticulo] = useState<Articulo | null>(null);
   const [errorCodigo, setErrorCodigo] = useState<string | null>(null);
   const [errores, setErrores] = useState<readonly string[]>([]);
+  const [selectorApu, setSelectorApu] = useState<TipoApu | null>(null);
+  const trmGlobal = estado.trmPorMoneda;
 
   useEffect(() => {
     if (!abierto) return;
@@ -98,30 +105,49 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
     setArticulo(item ? buscarArticulo(item.codigo) : null);
     setErrorCodigo(null);
     setErrores([]);
+    setSelectorApu(null);
   }, [abierto, item, buscarArticulo]);
 
   const cambiar = <K extends keyof Borrador>(campo: K, valor: Borrador[K]) => setB((prev) => ({ ...prev, [campo]: valor }));
 
   const buscar = () => {
-    const codigo = Number(b.codigo.trim());
-    const encontrado = /^\d+$/.test(b.codigo.trim()) ? buscarArticulo(codigo) : null;
+    const codigo = b.codigo.trim();
+    const encontrado = /^\d+$/.test(codigo) ? buscarArticulo(Number(codigo)) : null;
     if (!encontrado) {
-      // Limpia los datos de la búsqueda anterior (#1058847).
       setArticulo(null);
       setB((prev) => ({ ...borradorDesde(null), codigo: prev.codigo, grupo: prev.grupo, subgrupo: prev.subgrupo }));
-      setErrorCodigo('El código no se encuentra registrado');
+      setErrorCodigo('El código no se encuentra registrado en el catálogo');
       return;
     }
     setErrorCodigo(null);
     setArticulo(encontrado);
-    if (encontrado.clasificacion === 'BIN') {
-      setB((prev) => ({ ...prev, apuSeleccionadoId: '', fuentePrecio: FUENTES_APU.includes(prev.fuentePrecio as FuentePrecio) ? '' : prev.fuentePrecio }));
-    }
+    setB((prev) => ({ ...prev, apuSeleccionadoId: null, fuentePrecio: '', valorAplicativoBienes: '' }));
   };
 
   const esBin = articulo?.clasificacion === 'BIN';
-  const fuentesDisponibles = FUENTES_PRECIO.filter((f) => !(esBin && FUENTES_APU.includes(f)));
-  const vistaPrevia = useMemo(() => (articulo ? aItem(b, articulo, item?.id ?? 'vista', item) : null), [b, articulo, item]);
+  const fuentes = FUENTES_V2.filter((f) => (esBin ? !FUENTES_APU.includes(f) : f !== 'APLICATIVO_BIENES'));
+  const vista = useMemo(() => (articulo ? aItem(b, articulo, item?.id ?? 'vista', item) : null), [b, articulo, item]);
+  const participacion = useMemo(() => {
+    if (!vista) return null;
+    const otros = estado.items.filter((i) => i.id !== vista.id).reduce((s, i) => s + valorTotalItem(i), 0);
+    const total = otros + valorTotalItem(vista);
+    return total > 0 ? valorTotalItem(vista) / total : 0;
+  }, [vista, estado.items]);
+
+  const seleccionarApu = (apu: Apu) => {
+    if (apu.tipo === 'GENERICO' && articulo?.apus.some((a) => a.tipo === 'HOMOLOGADO')) {
+      toasts.error(MSG_PRIORIDAD_HOMOLOGADO);
+      return;
+    }
+    const fuenteApu: FuentePrecio = apu.tipo === 'HOMOLOGADO' ? 'APU_HOMOLOGADO' : 'APU_GENERICO';
+    setB((prev) => ({
+      ...prev,
+      apuSeleccionadoId: apu.id,
+      // Mejora UX: al elegir un APU, la fuente del precio pasa a ese APU si no había otra fuente elegida.
+      fuentePrecio: prev.fuentePrecio === '' || FUENTES_APU.includes(prev.fuentePrecio) ? fuenteApu : prev.fuentePrecio,
+    }));
+    setSelectorApu(null);
+  };
 
   const guardar = () => {
     if (!articulo) {
@@ -129,7 +155,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
       return;
     }
     const nuevo = aItem(b, articulo, item?.id ?? nuevoId(), item);
-    const encontrados = validarItem(nuevo, estado.items);
+    const encontrados = validarItem(nuevo, estado.items, articulo.apus);
     if (encontrados.length > 0) {
       setErrores(encontrados);
       return;
@@ -137,147 +163,198 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
     onGuardar(nuevo);
   };
 
+  const celdaApu = (tipo: TipoApu) => {
+    if (!articulo) return null;
+    const disponibles = articulo.apus.filter((a) => a.tipo === tipo);
+    const actual = articulo.apus.find((a) => a.id === b.apuSeleccionadoId && a.tipo === tipo);
+    const etiqueta = tipo === 'HOMOLOGADO' ? 'APU homologado' : 'APU genérico';
+    return (
+      <div className="campo">
+        <span>{etiqueta}</span>
+        {actual ? (
+          <>
+            <input readOnly value={moneda(actual.valor)} aria-label={etiqueta} title={actual.id} />
+            <button type="button" className="enlace" onClick={() => setSelectorApu(tipo)}>
+              Cambiar ({actual.id})
+            </button>
+          </>
+        ) : disponibles.length > 0 ? (
+          <button type="button" className="enlace enlace--destacado" onClick={() => setSelectorApu(tipo)}>
+            {disponibles.length} APU relacionados - Seleccionar
+          </button>
+        ) : (
+          <span className="ayuda campo__vacio">Sin APU disponibles</span>
+        )}
+      </div>
+    );
+  };
+
+  const numerico = (campo: CampoNumerico, etiqueta: string, deshabilitado = false) => (
+    <label className="campo">
+      <span>{etiqueta}</span>
+      <input
+        type="number"
+        min={0}
+        step="0.01"
+        placeholder="Indicar"
+        disabled={deshabilitado}
+        value={b[campo]}
+        onChange={(e) => cambiar(campo, e.target.value)}
+      />
+    </label>
+  );
+
   return (
-    <Modal
-      abierto={abierto}
-      ancho="amplio"
-      titulo={item ? 'Editar ítem' : 'Agregar ítem'}
-      onCerrar={onCerrar}
-      pie={
-        <>
-          <button type="button" className="boton boton--secundario" onClick={onCerrar}>
-            Cancelar
-          </button>
-          <button type="button" className="boton" onClick={guardar}>
-            Guardar
-          </button>
-        </>
-      }
-    >
-      <div className="formulario">
-        <label className="campo">
-          <span>Código del catálogo *</span>
-          <div className="campo__fila">
+    <>
+      <Modal
+        abierto={abierto && selectorApu === null}
+        ancho="amplio"
+        titulo={item ? 'Editar ítem' : 'Agregar ítem'}
+        onCerrar={onCerrar}
+        pie={
+          <>
+            <button type="button" className="boton boton--secundario" onClick={onCerrar}>
+              Cancelar
+            </button>
+            <button type="button" className="boton" disabled={!articulo} onClick={guardar}>
+              Guardar
+            </button>
+          </>
+        }
+      >
+        {item === null && (
+          <label className="campo campo--busqueda">
+            <span>Buscar ID del ítem en el catálogo</span>
             <input
-              value={b.codigo}
+              type="search"
               inputMode="numeric"
-              disabled={item !== null}
+              placeholder="Buscar código"
+              value={b.codigo}
+              aria-invalid={errorCodigo !== null}
               onChange={(e) => {
                 cambiar('codigo', e.target.value);
                 setArticulo(null);
               }}
               onKeyDown={(e) => e.key === 'Enter' && buscar()}
-              aria-invalid={errorCodigo !== null}
+              onBlur={() => b.codigo.trim() !== '' && !articulo && buscar()}
             />
-            {item === null && (
-              <button type="button" className="boton boton--secundario" onClick={buscar}>
-                Buscar
-              </button>
-            )}
+            <Search size={20} aria-hidden="true" />
+            {errorCodigo && <small className="texto-error">{errorCodigo}</small>}
+          </label>
+        )}
+        {articulo ? (
+          <div className="descripcion-item">
+            <strong>{articulo.codigo}</strong> · {articulo.descripcion}
           </div>
-          {errorCodigo && <small className="texto-error">{errorCodigo}</small>}
-        </label>
-        <div className="campo campo--solo-lectura">
-          <span>Descripción</span>
-          <output>{articulo?.descripcion ?? '—'}</output>
-        </div>
-        <div className="campo campo--solo-lectura">
-          <span>Tipo ítem · Unidad</span>
-          <output>{articulo ? `${articulo.clasificacion} · ${articulo.unidadMedida}` : '—'}</output>
-        </div>
-
-        <label className="campo">
-          <span>Grupo o zona</span>
-          <input value={b.grupo} maxLength={256} onChange={(e) => cambiar('grupo', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Subgrupo (opcional)</span>
-          <input value={b.subgrupo} maxLength={100} onChange={(e) => cambiar('subgrupo', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Cantidad *</span>
-          <input type="number" min={0} step="any" value={b.cantidad} onChange={(e) => cambiar('cantidad', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Moneda</span>
-          <select value={b.moneda} onChange={(e) => cambiar('moneda', e.target.value)}>
-            {[...new Set([...MONEDAS, b.moneda])].map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-        <label className="campo">
-          <span>TRM</span>
-          <input type="number" min={0} step="0.01" value={b.moneda === 'COP' ? '1' : b.trm} disabled={b.moneda === 'COP'} onChange={(e) => cambiar('trm', e.target.value)} />
-        </label>
-
-        {articulo && !esBin && (
-          <label className="campo">
-            <span>APU</span>
-            <select value={b.apuSeleccionadoId} onChange={(e) => cambiar('apuSeleccionadoId', e.target.value)}>
-              <option value="">{articulo.apus.length === 0 ? 'Sin APU disponibles en la base de datos' : 'Seleccione un APU'}</option>
-              {articulo.apus.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.id} · {a.tipo === 'HOMOLOGADO' ? 'Homologado' : 'Genérico'} · {moneda(a.valor)}
-                </option>
-              ))}
-            </select>
-          </label>
+        ) : (
+          item === null && <p className="ayuda">Ingrese el código y presione Enter para cargar la descripción, la clasificación y la unidad de medida.</p>
         )}
-        {esBin && <div className="etiqueta etiqueta--bin">Tipo BIN — No aplica APU</div>}
 
-        <label className="campo">
-          <span>Valor aplicativo de bienes{esBin ? ' *' : ''}</span>
-          <input type="number" min={0} step="0.01" value={b.valorAplicativoBienes} onChange={(e) => cambiar('valorAplicativoBienes', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Valor otras fuentes internas</span>
-          <input type="number" min={0} step="0.01" value={b.valorOtrasFuentesInternas} onChange={(e) => cambiar('valorOtrasFuentesInternas', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Valor fuente externa</span>
-          <input type="number" min={0} step="0.01" value={b.valorFuenteExterna} onChange={(e) => cambiar('valorFuenteExterna', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Valor consulta al mercado</span>
-          <input type="number" min={0} step="0.01" value={b.valorConsultaMercado} onChange={(e) => cambiar('valorConsultaMercado', e.target.value)} />
-        </label>
-        <label className="campo">
-          <span>Precio referente unitario *</span>
-          <select value={b.fuentePrecio} onChange={(e) => cambiar('fuentePrecio', e.target.value as FuentePrecio | '')}>
-            <option value="">Seleccione la fuente</option>
-            {fuentesDisponibles.map((f) => (
-              <option key={f} value={f}>
-                {ETIQUETA_FUENTE[f]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {b.fuentePrecio === 'OTRO' && (
-          <label className="campo">
-            <span>Otro valor *</span>
-            <input type="number" min={0} step="0.01" value={b.valorOtro} onChange={(e) => cambiar('valorOtro', e.target.value)} />
-          </label>
+        {articulo && (
+          <>
+            <div className="form-grid form-grid--2">
+              <label className="campo">
+                <span>Grupo o región</span>
+                <input placeholder="Indicar" maxLength={256} value={b.grupo} onChange={(e) => cambiar('grupo', e.target.value)} />
+              </label>
+              <label className="campo">
+                <span>Subgrupo</span>
+                <input placeholder="Indicar" maxLength={100} value={b.subgrupo} onChange={(e) => cambiar('subgrupo', e.target.value)} />
+              </label>
+              <label className="campo">
+                <span>Clasificación · Unidad de medida</span>
+                <input readOnly value={`${articulo.clasificacion} · ${articulo.unidadMedida}`} />
+              </label>
+              <label className="campo">
+                <span>Moneda</span>
+                <select
+                  value={b.moneda}
+                  onChange={(e) => {
+                    const m = e.target.value;
+                    setB((prev) => ({ ...prev, moneda: m, trm: m === 'COP' ? '1' : String(trmGlobal?.[m] ?? prev.trm) }));
+                  }}
+                >
+                  {[...new Set([...MONEDAS, b.moneda])].map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="form-grid form-grid--3">
+              {numerico('cantidad', 'Cantidad')}
+              {numerico('trm', 'TRM', b.moneda === 'COP')}
+              <label className="campo">
+                <span>% participación</span>
+                <input readOnly value={participacion === null ? '' : porcentaje(participacion)} />
+              </label>
+            </div>
+
+            <Nota>
+              {esBin ? (
+                <>
+                  Los <strong>bienes (BIN)</strong> no requieren APU. Use el campo <strong>«Aplicativo de bienes»</strong>.
+                </>
+              ) : (
+                <>
+                  Los <strong>ítems de obra/servicio</strong> no deben registrar valor en el campo <strong>Aplicativo de bienes</strong>.
+                </>
+              )}
+            </Nota>
+
+            <hr className="separador" />
+            <h3 className="subtitulo">Valores de referencia</h3>
+            <div className="form-grid form-grid--3">
+              {!esBin && celdaApu('HOMOLOGADO')}
+              {!esBin && celdaApu('GENERICO')}
+              {numerico('valorAplicativoBienes', 'Aplicativo de bienes', !esBin)}
+              {numerico('valorOtrasFuentesInternas', 'Otras fuentes internas')}
+              {numerico('valorFuenteExterna', 'Fuente externa')}
+              {numerico('valorConsultaMercado', 'Consulta al mercado')}
+              <label className="campo">
+                <span>Precio referente unitario</span>
+                <select value={b.fuentePrecio} onChange={(e) => cambiar('fuentePrecio', e.target.value as FuentePrecio | '')}>
+                  <option value="">Seleccione la fuente</option>
+                  {fuentes.map((f) => (
+                    <option key={f} value={f}>
+                      {ETIQUETA_FUENTE[f]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="campo">
+                <span>Valor total del ítem</span>
+                <output className="valor-destacado">{vista ? moneda(valorTotalItem(vista)) : '—'}</output>
+              </div>
+            </div>
+            {esBin && b.fuentePrecio !== '' && b.fuentePrecio !== 'APLICATIVO_BIENES' && (
+              <Nota>
+                Por favor justifica en el campo <strong>Observaciones</strong> por qué el precio de referencia unitario es distinto al del{' '}
+                <strong>Aplicativo de Bienes</strong>.
+              </Nota>
+            )}
+            <label className="campo">
+              <span>Descripción de las fuentes de los valores de referencia, observaciones relevantes (TRM, estimaciones, consideraciones, etc.)</span>
+              <textarea rows={2} value={b.observaciones} onChange={(e) => cambiar('observaciones', e.target.value)} />
+            </label>
+          </>
         )}
-        <label className="campo campo--ancho">
-          <span>Observaciones{esBin && b.fuentePrecio !== 'APLICATIVO_BIENES' ? ' * (justificación de la fuente)' : ''}</span>
-          <textarea rows={2} value={b.observaciones} onChange={(e) => cambiar('observaciones', e.target.value)} />
-        </label>
-      </div>
 
-      {vistaPrevia && (
-        <p className="ayuda">
-          Precio referente unitario: <strong>{moneda(precioReferenteUnitario(vistaPrevia))}</strong> · Valor total:{' '}
-          <strong>{moneda(valorTotalItem(vistaPrevia))}</strong>
-        </p>
-      )}
-      {errores.length > 0 && (
-        <ul className="alerta alerta--error" role="alert">
-          {errores.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
-      )}
-    </Modal>
+        {errores.length > 0 && (
+          <ul className="alerta alerta--error" role="alert">
+            {errores.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+      </Modal>
+      <SeleccionarApuModal
+        abierto={abierto && selectorApu !== null}
+        articulo={articulo}
+        tipo={selectorApu ?? 'HOMOLOGADO'}
+        seleccionadoId={b.apuSeleccionadoId}
+        onCerrar={() => setSelectorApu(null)}
+        onSeleccionar={seleccionarApu}
+      />
+    </>
   );
 }

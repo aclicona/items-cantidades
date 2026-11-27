@@ -120,7 +120,8 @@ describe('validarContinuidad', () => {
     const r = validarContinuidad(items, { ...DATOS_BASE, categoriaAplicaApu: false }, apusDe({}));
     expect(r.metodologia).toBe('A');
     expect(r.aprobado).toBe(false);
-    expect(r.resultados.map((x) => x.codigo)).toEqual(['SUBGRUPO', 'BIN', 'A']);
+    expect(r.resultados.map((x) => x.codigo)).toEqual(['A', 'SUBGRUPO', 'BIN_APLICATIVO', 'BIN']);
+    expect(r.resultados.filter((x) => x.ambito === 'ITEMS').map((x) => x.codigo)).toEqual(['BIN_APLICATIVO', 'BIN']);
     expect(r.resultados.find((x) => x.codigo === 'A')?.items).toEqual([{ codigo: 11, grupo: 'ZONA NORTE' }]);
   });
 

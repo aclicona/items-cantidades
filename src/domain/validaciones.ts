@@ -28,7 +28,12 @@ const CAMPOS_NUMERICOS: ReadonlyArray<[keyof Item, string]> = [
 ];
 
 /** Reglas de un ítem individual (modal Agregar/Editar y carga masiva). */
-export function validarItem(item: Item, existentes: readonly Item[]): readonly string[] {
+export const MSG_PRIORIDAD_HOMOLOGADO =
+  'Existen APU homologados disponibles para este ítem. Por prioridad metodológica no puede usar APU genérico; debe seleccionar un APU homologado.';
+export const MSG_SER_SIN_APLICATIVO = 'Los ítems de obra/servicio no deben registrar valor en el campo Aplicativo bienes';
+
+/** Reglas de un ítem individual. `apus` = APU disponibles del artículo (para la prioridad del homologado). */
+export function validarItem(item: Item, existentes: readonly Item[], apus: readonly Apu[] = []): readonly string[] {
   const errores: string[] = [];
   const grupo = item.grupo.trim();
   const subgrupo = item.subgrupo.trim();
@@ -48,6 +53,14 @@ export function validarItem(item: Item, existentes: readonly Item[]): readonly s
   }
 
   errores.push(...validarPrecio(item));
+
+  if (item.clasificacion !== 'BIN' && (item.valorAplicativoBienes !== null || item.fuentePrecio === 'APLICATIVO_BIENES')) {
+    errores.push(MSG_SER_SIN_APLICATIVO);
+  }
+  const seleccionado = apus.find((a) => a.id === item.apuSeleccionadoId);
+  if (seleccionado?.tipo === 'GENERICO' && apus.some((a) => a.tipo === 'HOMOLOGADO')) {
+    errores.push(MSG_PRIORIDAD_HOMOLOGADO);
+  }
 
   const duplicado = existentes.some(
     (e) => e.id !== item.id && e.codigo === item.codigo && e.grupo.trim() === grupo,
@@ -119,6 +132,7 @@ export type CodigoValidacion =
   | 'SIN_ITEMS'
   | 'SUBGRUPO'
   | 'BIN'
+  | 'BIN_APLICATIVO'
   | 'A'
   | 'B'
   | 'SELECCION_APU'
@@ -132,8 +146,15 @@ export interface ReferenciaItem {
   readonly grupo: string;
 }
 
+/** Pestaña del modal: «Validaciones de presupuesto» o «Validaciones de ítems». */
+export type AmbitoValidacion = 'PRESUPUESTO' | 'ITEMS';
+
+const ambitoDe = (codigo: CodigoValidacion): AmbitoValidacion =>
+  codigo === 'BIN' || codigo === 'BIN_APLICATIVO' ? 'ITEMS' : 'PRESUPUESTO';
+
 export interface ResultadoValidacion {
   readonly codigo: CodigoValidacion;
+  readonly ambito: AmbitoValidacion;
   readonly titulo: string;
   readonly cumple: boolean;
   readonly detalle: string;
@@ -160,6 +181,7 @@ function resultado(
   const cumple = fallidos.length === 0;
   return {
     codigo,
+    ambito: ambitoDe(codigo),
     titulo,
     cumple,
     detalle: cumple ? okDetalle : falloDetalle(fallidos.length),
@@ -182,6 +204,7 @@ export function validarContinuidad(
   if (items.length === 0) {
     const vacio: ResultadoValidacion = {
       codigo: 'SIN_ITEMS',
+      ambito: 'PRESUPUESTO',
       titulo: 'Listado',
       cumple: false,
       detalle: 'Agregue al menos un ítem para continuar.',
@@ -192,20 +215,6 @@ export function validarContinuidad(
 
   const subgrupo = validarSubgrupos(items);
   const resultados: ResultadoValidacion[] = [
-    {
-      codigo: 'SUBGRUPO',
-      titulo: 'Subgrupos',
-      cumple: subgrupo === null,
-      detalle: subgrupo?.mensaje ?? 'Los subgrupos cumplen la regla «todos o ninguno» por grupo.',
-      items: [],
-    },
-    resultado(
-      'BIN',
-      'Ítems BIN',
-      items.filter((i) => i.clasificacion === 'BIN' && i.fuentePrecio !== 'APLICATIVO_BIENES' && i.observaciones.trim() === ''),
-      'Los ítems BIN cumplen las reglas de precio referente.',
-      (n) => `Hay ${n} ítem(s) BIN con fuente distinta a Aplicativo de bienes sin justificación en Observaciones:`,
-    ),
     resultado(
       'A',
       'Valor Referencia',
@@ -216,6 +225,30 @@ export function validarContinuidad(
       "Todos los ítems tienen el campo 'Precio Referente Unitario' diligenciado.",
       (n) => `Hay ${n} ítem(s) sin 'Precio Referente Unitario' diligenciado:`,
     ),
+    {
+      codigo: 'SUBGRUPO',
+      ambito: 'PRESUPUESTO',
+      titulo: 'Subgrupo — Todos o Ninguno',
+      cumple: subgrupo === null,
+      detalle: subgrupo?.mensaje ?? 'Todos los grupos cumplen con la regla de subgrupos.',
+      items: [],
+    },
+  ];
+  const validacionesItems: ResultadoValidacion[] = [
+    resultado(
+      'BIN_APLICATIVO',
+      'Aplicativo de bienes',
+      items.filter((i) => i.clasificacion === 'BIN' && !((i.valorAplicativoBienes ?? -1) >= 0)),
+      'Todos los ítems clasificados como BIEN tienen valor en el Aplicativo de bienes.',
+      () => 'Todos los ítems clasificados como BIEN deben tener un valor en el Aplicativo de bienes mayor o igual a 0.',
+    ),
+    resultado(
+      'BIN',
+      'Justificación BIN',
+      items.filter((i) => i.clasificacion === 'BIN' && i.fuentePrecio !== 'APLICATIVO_BIENES' && i.observaciones.trim() === ''),
+      'Los ítems BIN con fuente distinta a Aplicativo de bienes tienen justificación en Observaciones.',
+      (n) => `Hay ${n} ítem(s) BIN con fuente distinta a Aplicativo de bienes sin justificación en Observaciones:`,
+    ),
   ];
 
   const apuItems = items.filter((i) => i.clasificacion !== 'BIN');
@@ -225,7 +258,7 @@ export function validarContinuidad(
     'SELECCION_APU',
     'Selección APU',
     seleccionPendiente,
-    'Todos los ítems con APU disponibles tienen un APU seleccionado.',
+    'Todos los ítems tienen el APU correcto seleccionado.',
     (n) => `Hay ${n} ítem(s) con APU disponibles sin seleccionar. Edita cada ítem (✏️) y selecciona el APU:`,
   );
 
@@ -284,7 +317,8 @@ export function validarContinuidad(
     );
   }
 
-  return { metodologia, aprobado: resultados.every((r) => r.cumple), resultados };
+  const todos = [...resultados, ...validacionesItems];
+  return { metodologia, aprobado: todos.every((r) => r.cumple), resultados: todos };
 }
 
 /** Requisitos para «Guardar y enviar a revisión» (paso 5). Retorna los pendientes. */

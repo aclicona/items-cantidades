@@ -1,6 +1,7 @@
 /** Modelo del documento final «003-Ítems y cantidades». Ver docs/SPEC.md §11. */
 import { calcularAiu, calcularTotales, ordenarItems, precioReferenteUnitario, redondear2, valorTotalItem, type Totales } from './calculos';
-import type { ConfigAiu, Item } from './types';
+import type { ConfigAiu, EstadoProceso, Item } from './types';
+import { ETIQUETA_ACEPTACION } from './types';
 
 export interface FilaDocumento {
   readonly tipo: 'ITEM' | 'SUBTOTAL_SUBGRUPO' | 'SUBTOTAL_GRUPO';
@@ -80,4 +81,23 @@ export function construirDocumento(items: readonly Item[], aiu: Readonly<Record<
   }));
 
   return { filas, totales, bloques };
+}
+
+export type FilaResumen = readonly [etiqueta: string, valor: string | number];
+
+/** Hoja RESUMEN del documento real «003-Ítems y cantidades (presupuestación)». */
+export function resumenDocumento(estado: EstadoProceso): readonly FilaResumen[] {
+  const totales = calcularTotales(estado.items, estado.aiu);
+  const grupos = new Set(estado.items.map((i) => i.grupo.trim().toLowerCase()));
+  return [
+    ['Valor total del proceso', totales.valorTotalProceso],
+    ['Valor costo directo', totales.costoDirecto],
+    ['Valor administración y utilidad', redondear2(totales.administracion + totales.utilidad)],
+    ['Valor estimado de reajuste', estado.reajuste],
+    ['Cantidad de ítems', estado.items.length],
+    ['Número de grupos o regiones', grupos.size],
+    ['Categoría', estado.datos.categoria ?? 'Sin definir'],
+    ['Forma de aceptación', estado.tipoAceptacion ? ETIQUETA_ACEPTACION[estado.tipoAceptacion] : 'Sin definir'],
+    ['¿Estimación a partir de APU?', estado.datos.categoriaAplicaApu ? 'Sí' : 'No'],
+  ];
 }

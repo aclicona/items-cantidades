@@ -57,3 +57,29 @@ describe('construirDocumento (#1094479 C6-C7)', () => {
     expect(doc.bloques.map((b) => b.etiqueta)).toContain('ZONA SUR,SER');
   });
 });
+
+describe('resumenDocumento (hoja RESUMEN real)', () => {
+  test('incluye los 9 indicadores del documento real', async () => {
+    const { resumenDocumento } = await import('../src/domain/documento');
+    const { estadoInicial } = await import('../src/data/repositorio');
+    const base = estadoInicial();
+    const estado = { ...base, items: itemsHu1094479(), reajuste: 200_000, tipoAceptacion: 'POR_ITEMS' as const };
+    const filas = resumenDocumento(estado);
+    expect(filas.map(([k]) => k)).toEqual([
+      'Valor total del proceso',
+      'Valor costo directo',
+      'Valor administración y utilidad',
+      'Valor estimado de reajuste',
+      'Cantidad de ítems',
+      'Número de grupos o regiones',
+      'Categoría',
+      'Forma de aceptación',
+      '¿Estimación a partir de APU?',
+    ]);
+    expect(filas[0][1]).toBe(113_000_000);
+    expect(filas[4][1]).toBe(8);
+    expect(filas[5][1]).toBe(3);
+    expect(filas[7][1]).toBe('Aceptación por ítems');
+    expect(filas[8][1]).toBe('Sí');
+  });
+});

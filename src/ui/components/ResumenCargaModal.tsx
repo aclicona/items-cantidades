@@ -1,3 +1,4 @@
+import { SquareCheck, TriangleAlert } from 'lucide-react';
 import type { ResultadoCarga } from '../../domain/plantilla';
 import { Modal } from './Modal';
 
@@ -9,56 +10,71 @@ interface Props {
 /** «Resumen del proceso de carga de ítems y cantidades» con errores por número de fila (#1102012). */
 export function ResumenCargaModal({ resultado, onCerrar }: Props) {
   if (!resultado) return null;
+  const gip = resultado.errores.filter((e) => e.tipo === 'GIP').length;
+  const validacion = resultado.errores.length - gip;
+  const exitosa = resultado.errores.length === 0;
+
   return (
     <Modal
       abierto
       ancho="amplio"
+      tituloCentrado
       titulo="Resumen del proceso de carga de ítems y cantidades"
       onCerrar={onCerrar}
       pie={
         <button type="button" className="boton" onClick={onCerrar}>
-          Aceptar
+          Cerrar
         </button>
       }
     >
-      <dl className="metricas">
+      <div className="resumen-carga">
         <div>
-          <dt>Registros procesados</dt>
-          <dd>{resultado.total}</dd>
+          <p>El archivo fue procesado, detectando la siguiente distribución de registros:</p>
+          <ul className="resumen-carga__lista">
+            <li>
+              Registros totales analizados: <strong>{resultado.total}</strong>
+            </li>
+            <li>
+              Registros válidos (cargados): <strong>{resultado.validos.length}</strong>
+            </li>
+            <li>
+              Registros con errores de validación: <strong>{validacion}</strong>
+            </li>
+            <li>
+              Registros GIP no encontrados: <strong>{gip}</strong>
+            </li>
+          </ul>
+          <p>
+            {exitosa
+              ? 'La carga masiva fue exitosa, todos los registros fueron cargados.'
+              : 'Solo se cargaron los registros válidos. Corrija las filas indicadas en el archivo y cárguelo de nuevo (los ítems ya cargados se reportarán como duplicados).'}
+          </p>
         </div>
-        <div>
-          <dt>Registros cargados</dt>
-          <dd className="texto-ok">{resultado.validos.length}</dd>
-        </div>
-        <div>
-          <dt>Registros con errores de validación</dt>
-          <dd className={resultado.errores.length > 0 ? 'texto-error' : ''}>{resultado.errores.length}</dd>
-        </div>
-      </dl>
-      {resultado.errores.length > 0 && (
-        <>
-          <p className="alerta alerta--advertencia">Revise los errores antes de intentar una nueva carga. Solo se cargaron los registros válidos.</p>
-          <div className="tabla-contenedor tabla-contenedor--corta">
-            <table className="tabla">
-              <thead>
-                <tr>
-                  <th>Fila</th>
-                  <th>Código</th>
-                  <th>Error</th>
+        <span className={exitosa ? 'resumen-carga__icono' : 'resumen-carga__icono resumen-carga__icono--alerta'} aria-hidden="true">
+          {exitosa ? <SquareCheck size={96} strokeWidth={1.4} /> : <TriangleAlert size={96} strokeWidth={1.4} />}
+        </span>
+      </div>
+      {!exitosa && (
+        <div className="tabla-contenedor tabla-contenedor--corta">
+          <table className="tabla tabla--simple">
+            <thead>
+              <tr>
+                <th>Fila</th>
+                <th>Código</th>
+                <th>Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {resultado.errores.map((e) => (
+                <tr key={`${e.fila}-${e.mensaje}`}>
+                  <td>{e.fila}</td>
+                  <td>{e.codigo || '—'}</td>
+                  <td className="celda--descripcion">{e.mensaje}</td>
                 </tr>
-              </thead>
-              <tbody>
-                {resultado.errores.map((e) => (
-                  <tr key={`${e.fila}-${e.mensaje}`}>
-                    <td>{e.fila}</td>
-                    <td>{e.codigo || '—'}</td>
-                    <td>{e.mensaje}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Modal>
   );

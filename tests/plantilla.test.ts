@@ -67,7 +67,7 @@ describe('procesarPlantilla', () => {
       { fila: 3, codigo: '999999', mensaje: 'El artículo 999999 no se encuentra en la base de datos' },
       { fila: 4, codigo: 'abc', mensaje: 'El código del ítem debe ser numérico entre 0 y 999999' },
       { fila: 5, codigo: '408493', mensaje: 'El precio referente unitario debe ser una de las opciones permitidas' },
-      { fila: 6, codigo: '408493', mensaje: 'La columna Valor fuente externa debe tener un valor para la fuente seleccionada' },
+      { fila: 6, codigo: '408493', mensaje: 'La columna Valor de referencia fuente externa debe tener un valor para la fuente seleccionada' },
       { fila: 7, codigo: '408493', mensaje: 'La cantidad debe ser mayor que cero' },
     ]);
   });
@@ -153,6 +153,6 @@ describe('filasExportacion', () => {
     expect(Object.keys(filas[0])).toEqual([...ENCABEZADOS]);
     expect(filas[0]['¿Es pareto?']).toBe('Sí');
     expect(filas[1]['¿Es pareto?']).toBe('');
-    expect(filas[0]['Precio referente unitario']).toBe('Valor consulta al mercado');
+    expect(filas[0]['Precio referente unitario']).toBe('Valor investigación del mercado');
   });
 });

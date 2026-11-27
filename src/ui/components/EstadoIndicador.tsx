@@ -21,12 +21,13 @@ const TEXTO: Readonly<Record<string, string>> = {
 
 interface Props {
   readonly valor: string;
+  readonly compacto?: boolean;
 }
 
-export function EstadoIndicador({ valor }: Props) {
+export function EstadoIndicador({ valor, compacto = false }: Props) {
   const tono = TONO_POR_VALOR[valor] ?? 'pendiente';
   return (
-    <span className={`estado estado--${tono}`}>
+    <span className={`estado estado--${tono}${compacto ? ' estado--compacto' : ''}`}>
       <span className="estado__punto" aria-hidden="true" />
       {TEXTO[valor] ?? valor}
     </span>

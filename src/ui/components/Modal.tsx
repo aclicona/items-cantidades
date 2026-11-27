@@ -1,16 +1,18 @@
+import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 interface Props {
-  readonly titulo: string;
+  readonly titulo: ReactNode;
   readonly abierto: boolean;
   readonly onCerrar: () => void;
   readonly children: ReactNode;
   readonly pie?: ReactNode;
-  readonly ancho?: 'normal' | 'amplio';
+  readonly ancho?: 'estrecho' | 'normal' | 'amplio';
+  readonly tituloCentrado?: boolean;
 }
 
-/** Diálogo accesible basado en <dialog>; Escape cierra. */
-export function Modal({ titulo, abierto, onCerrar, children, pie, ancho = 'normal' }: Props) {
+/** Modal de GenIA: esquinas de 24 px, título verde y botón de cierre circular. Escape cierra. */
+export function Modal({ titulo, abierto, onCerrar, children, pie, ancho = 'normal', tituloCentrado = false }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const idTitulo = useId();
 
@@ -32,10 +34,10 @@ export function Modal({ titulo, abierto, onCerrar, children, pie, ancho = 'norma
         onCerrar();
       }}
     >
-      <header className="modal__cabecera">
+      <header className={`modal__cabecera${tituloCentrado ? ' modal__cabecera--centrada' : ''}`}>
         <h2 id={idTitulo}>{titulo}</h2>
-        <button type="button" className="boton-icono" aria-label="Cerrar" onClick={onCerrar}>
-          ×
+        <button type="button" className="boton-cerrar" aria-label="Cerrar" onClick={onCerrar}>
+          <X size={22} strokeWidth={3} />
         </button>
       </header>
       <div className="modal__cuerpo">{children}</div>
@@ -58,6 +60,7 @@ export function Confirmar({ abierto, titulo, mensaje, textoConfirmar = 'Confirma
   return (
     <Modal
       abierto={abierto}
+      ancho="estrecho"
       titulo={titulo}
       onCerrar={onCancelar}
       pie={
@@ -71,7 +74,7 @@ export function Confirmar({ abierto, titulo, mensaje, textoConfirmar = 'Confirma
         </>
       }
     >
-      <p>{mensaje}</p>
+      <p className="texto-centrado">{mensaje}</p>
     </Modal>
   );
 }

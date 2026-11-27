@@ -4,27 +4,56 @@ import type { Articulo, ConfigAiu, FuentePrecio, Item, TipoApu } from './types';
 import { ETIQUETA_FUENTE, FUENTES_PRECIO } from './types';
 import { validarItem } from './validaciones';
 
+/** Encabezados de la plantilla real V2 (items_y_cantidades0021.xlsx), en su orden. */
 export const ENCABEZADOS = [
-  'Código del ítem',
+  'Codigo del item',
   'Grupo o zona',
   'Subgrupo',
   'Cantidad',
   'Moneda',
-  'TRM',
   'Valor APU homologado',
-  'Valor APU genérico',
+  'Valor APU genéricos',
   'Valor aplicativo de bienes',
-  'Valor otras fuentes internas',
+  'Valor fuente interna',
   'Valor fuente externa',
-  'Valor consulta al mercado',
+  'Valor investigacion del mercado',
   'Precio referente unitario',
-  'Otro valor',
+  'TRM',
   'Porcentaje administración',
   'Porcentaje utilidad',
   'Observaciones',
   '¿Es pareto?',
+  'Código GIP APU Homologado',
+  'Código GIP APU Genérico',
 ] as const;
 export type Encabezado = (typeof ENCABEZADOS)[number];
+
+/** Nombres internos de campo; las filas se normalizan a estos antes de validar. */
+const CAMPOS_INTERNOS = [
+  'Código del ítem', 'Grupo o zona', 'Subgrupo', 'Cantidad', 'Moneda', 'TRM', 'Valor APU homologado',
+  'Valor APU genérico', 'Valor aplicativo de bienes', 'Valor otras fuentes internas', 'Valor fuente externa',
+  'Valor consulta al mercado', 'Precio referente unitario', 'Otro valor', 'Porcentaje administración',
+  'Porcentaje utilidad', 'Observaciones', '¿Es pareto?', 'Código GIP APU Homologado', 'Código GIP APU Genérico',
+] as const;
+
+const claveEncabezado = (t: string) =>
+  t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+const ALIAS_ENCABEZADO: ReadonlyMap<string, string> = new Map<string, string>([
+  ...CAMPOS_INTERNOS.map((c): [string, string] => [claveEncabezado(c), c]),
+  ['valor apu genericos', 'Valor APU genérico'],
+  ['valor fuente interna', 'Valor otras fuentes internas'],
+  ['valor de referencia fuente interna', 'Valor otras fuentes internas'],
+  ['valor de referencia fuente externa', 'Valor fuente externa'],
+  ['valor investigacion del mercado', 'Valor consulta al mercado'],
+]);
+
+/** Traduce los encabezados de la plantilla (V1 o V2) a los nombres internos. */
+export function normalizarFila(fila: FilaPlantilla): FilaPlantilla {
+  const valores: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fila.valores)) valores[ALIAS_ENCABEZADO.get(claveEncabezado(k)) ?? k] = v;
+  return { numero: fila.numero, valores };
+}
 
 export const MAX_CODIGO = 999_999;
 
@@ -38,6 +67,8 @@ export interface ErrorCarga {
   readonly fila: number;
   readonly codigo: string;
   readonly mensaje: string;
+  /** 'GIP' cuando el código GIP del APU no existe para el ítem. */
+  readonly tipo?: 'GIP';
 }
 
 export interface ResultadoCarga {
@@ -54,6 +85,12 @@ const claveFuente = (t: string) => sinTildes(t).toLowerCase().replace(/^valor\s+
 const ALIAS_FUENTE: ReadonlyMap<string, FuentePrecio> = new Map<string, FuentePrecio>([
   ...FUENTES_PRECIO.map((f): [string, FuentePrecio] => [claveFuente(ETIQUETA_FUENTE[f]), f]),
   ['otro', 'OTRO'],
+  ['apu genericos', 'APU_GENERICO'],
+  ['fuente interna', 'OTRAS_FUENTES_INTERNAS'],
+  ['otras fuentes internas', 'OTRAS_FUENTES_INTERNAS'],
+  ['fuente externa', 'FUENTE_EXTERNA'],
+  ['consulta al mercado', 'CONSULTA_MERCADO'],
+  ['investigacion del mercado', 'CONSULTA_MERCADO'],
   ['apu no homologado', 'APU_GENERICO'],
   ['investigacion de mercado', 'CONSULTA_MERCADO'],
   ['referencia fuente interna', 'OTRAS_FUENTES_INTERNAS'],
@@ -99,9 +136,13 @@ function construirItem(fila: FilaPlantilla, articulo: Articulo, fuente: FuentePr
   const apuH = esBin ? null : apuDeTipo(articulo, 'HOMOLOGADO', celdaH);
   const apuG = esBin ? null : apuDeTipo(articulo, 'GENERICO', celdaG);
 
-  let apuSeleccionado = null;
-  if (fuente === 'APU_HOMOLOGADO' || (fuente !== 'APU_GENERICO' && celdaH !== null)) apuSeleccionado = apuH;
-  else if (fuente === 'APU_GENERICO' || celdaG !== null) apuSeleccionado = apuG;
+  const gipH = esBin ? undefined : articulo.apus.find((a) => a.id === texto(v['Código GIP APU Homologado']));
+  const gipG = esBin ? undefined : articulo.apus.find((a) => a.id === texto(v['Código GIP APU Genérico']));
+  let apuSeleccionado = gipH ?? gipG ?? null;
+  if (apuSeleccionado === null) {
+    if (fuente === 'APU_HOMOLOGADO' || (fuente !== 'APU_GENERICO' && celdaH !== null)) apuSeleccionado = apuH;
+    else if (fuente === 'APU_GENERICO' || celdaG !== null) apuSeleccionado = apuG;
+  }
 
   return {
     id,
@@ -115,8 +156,8 @@ function construirItem(fila: FilaPlantilla, articulo: Articulo, fuente: FuentePr
     trm: moneda === 'COP' ? 1 : (trmCelda ?? 0),
     cantidad: numero(v['Cantidad']) ?? 0,
     apuSeleccionadoId: apuSeleccionado?.id ?? null,
-    valorApuHomologado: celdaH ?? (fuente === 'APU_HOMOLOGADO' ? (apuH?.valor ?? null) : null),
-    valorApuGenerico: celdaG ?? (fuente === 'APU_GENERICO' ? (apuG?.valor ?? null) : null),
+    valorApuHomologado: gipH ? gipH.valor : (celdaH ?? (fuente === 'APU_HOMOLOGADO' ? (apuH?.valor ?? null) : null)),
+    valorApuGenerico: gipG && !gipH ? gipG.valor : (celdaG ?? (fuente === 'APU_GENERICO' ? (apuG?.valor ?? null) : null)),
     valorAplicativoBienes: numero(v['Valor aplicativo de bienes']),
     valorOtrasFuentesInternas: numero(v['Valor otras fuentes internas']),
     valorFuenteExterna: numero(v['Valor fuente externa']),
@@ -153,11 +194,12 @@ export function procesarPlantilla(
   buscarArticulo: BuscarArticulo,
   nuevoId: () => string,
 ): ResultadoCarga {
-  const mixtos = filasSinSubgrupoEnGruposMixtos(filas);
+  const normalizadas = filas.map(normalizarFila);
+  const mixtos = filasSinSubgrupoEnGruposMixtos(normalizadas);
   const validos: Item[] = [];
   const errores: ErrorCarga[] = [];
 
-  for (const fila of filas) {
+  for (const fila of normalizadas) {
     const codigoTexto = texto(fila.valores['Código del ítem']);
     const rechazar = (mensaje: string) => errores.push({ fila: fila.numero, codigo: codigoTexto, mensaje });
 
@@ -189,8 +231,15 @@ export function procesarPlantilla(
       rechazar(`El porcentaje de ${pctInvalido} debe estar entre 0% y 100%`);
       continue;
     }
+    const gipInvalido = (['Homologado', 'Genérico'] as const)
+      .map((t) => texto(fila.valores[`Código GIP APU ${t}`]))
+      .find((gip) => gip !== '' && !articulo.apus.some((a) => a.id === gip));
+    if (gipInvalido !== undefined) {
+      errores.push({ fila: fila.numero, codigo: codigoTexto, mensaje: `El código GIP ${gipInvalido} no corresponde a un APU del ítem ${codigo}`, tipo: 'GIP' });
+      continue;
+    }
     const item = construirItem(fila, articulo, fuente, nuevoId());
-    const [primerError] = validarItem(item, existentes.concat(validos));
+    const [primerError] = validarItem(item, existentes.concat(validos), articulo.apus);
     if (primerError !== undefined) {
       rechazar(primerError);
       continue;
@@ -223,24 +272,25 @@ export type FilaExportada = Record<Encabezado, string | number | null>;
 export function filasExportacion(items: readonly Item[]): readonly FilaExportada[] {
   const pareto = calcularPareto(items);
   return items.map((i) => ({
-    'Código del ítem': i.codigo,
+    'Codigo del item': i.codigo,
     'Grupo o zona': i.grupo,
     Subgrupo: i.subgrupo,
     Cantidad: i.cantidad,
     Moneda: i.moneda,
-    TRM: i.trm,
     'Valor APU homologado': i.valorApuHomologado,
-    'Valor APU genérico': i.valorApuGenerico,
+    'Valor APU genéricos': i.valorApuGenerico,
     'Valor aplicativo de bienes': i.valorAplicativoBienes,
-    'Valor otras fuentes internas': i.valorOtrasFuentesInternas,
+    'Valor fuente interna': i.valorOtrasFuentesInternas,
     'Valor fuente externa': i.valorFuenteExterna,
-    'Valor consulta al mercado': i.valorConsultaMercado,
+    'Valor investigacion del mercado': i.valorConsultaMercado,
     'Precio referente unitario': i.fuentePrecio ? ETIQUETA_FUENTE[i.fuentePrecio] : '',
-    'Otro valor': i.valorOtro,
+    TRM: i.trm,
     'Porcentaje administración': i.pctAdministracion,
     'Porcentaje utilidad': i.pctUtilidad,
     Observaciones: i.observaciones,
     '¿Es pareto?': i.clasificacion === 'BIN' ? '' : pareto.has(i.id) ? 'Sí' : 'No',
+    'Código GIP APU Homologado': i.valorApuHomologado !== null ? (i.apuSeleccionadoId ?? '') : '',
+    'Código GIP APU Genérico': i.valorApuGenerico !== null ? (i.apuSeleccionadoId ?? '') : '',
   }));
 }
 
