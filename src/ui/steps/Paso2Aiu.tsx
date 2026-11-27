@@ -52,7 +52,7 @@ export function Paso2Aiu({ onContinuar }: Props) {
 
   return (
     <section className="tarjeta paso">
-      <div className="pregunta">
+      <div className="pregunta" data-guia="pregunta-aiu">
         <span className="pregunta__texto">¿Los ítems tienen administración y utilidad?</span>
         <div className="opciones" role="radiogroup" aria-label="¿Los ítems tienen administración y utilidad?">
           <label className="radio radio--grande">
@@ -75,7 +75,7 @@ export function Paso2Aiu({ onContinuar }: Props) {
               </button>
             ))}
           </div>
-          <div className="tabla-contenedor">
+          <div className="tabla-contenedor" data-guia="tabla-aiu">
             <table className="tabla tabla--centrada">
               <thead>
                 <tr>
@@ -127,7 +127,7 @@ export function Paso2Aiu({ onContinuar }: Props) {
               <dd>{moneda(totales.valorTotalProceso)}</dd>
             </div>
           </dl>
-          <div className="dos-columnas">
+          <div className="dos-columnas" data-guia="memoria">
             <ZonaCarga titulo="Carga memoria de cálculo" deshabilitada={!editable} onArchivos={adjuntar} />
             <ArchivosCargados archivos={memorias} editable={editable} onQuitar={(id) => dispatch({ type: 'QUITAR_ADJUNTO', id })} />
           </div>
@@ -140,7 +140,7 @@ export function Paso2Aiu({ onContinuar }: Props) {
             Cancelar administración y utilidad
           </button>
         )}
-        <button type="button" className="boton" onClick={continuar}>
+        <button type="button" className="boton" onClick={continuar} data-guia="continuar">
           Continuar
         </button>
       </div>

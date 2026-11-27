@@ -28,7 +28,7 @@ export function Paso3Reajuste({ onContinuar }: Props) {
     <>
       <AvisoDestacado>Si, durante la ejecución del contrato, tus ítems tendrán reajuste de precio, ingresa el valor adicional proyectado de pago por reajustes</AvisoDestacado>
       <section className="tarjeta paso">
-        <label className="campo">
+        <label className="campo" data-guia="reajuste">
           <span>Ingresa el valor del reajuste</span>
           <input
             type="number"
@@ -41,7 +41,7 @@ export function Paso3Reajuste({ onContinuar }: Props) {
           />
         </label>
         {estado.reajuste > 0 ? (
-          <div className="dos-columnas">
+          <div className="dos-columnas" data-guia="memoria">
             <ZonaCarga titulo="Carga la memoria del cálculo del reajuste" deshabilitada={!editable} onArchivos={adjuntar} />
             <ArchivosCargados archivos={memorias} editable={editable} onQuitar={(id) => dispatch({ type: 'QUITAR_ADJUNTO', id })} />
           </div>
@@ -49,7 +49,7 @@ export function Paso3Reajuste({ onContinuar }: Props) {
           <p className="ayuda">Si el reajuste es 0 o vacío no se solicita memoria de cálculo.</p>
         )}
         <div className={estado.reajuste > 0 ? 'pie-paso pie-paso--derecha' : 'pie-paso pie-paso--centrado'}>
-          <button type="button" className="boton" onClick={continuar}>
+          <button type="button" className="boton" onClick={continuar} data-guia="continuar">
             Continuar
           </button>
         </div>

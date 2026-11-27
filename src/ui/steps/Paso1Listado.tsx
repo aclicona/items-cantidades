@@ -7,7 +7,7 @@ import { ETIQUETA_FUENTE } from '../../domain/types';
 import { validarContinuidad, type ResultadoContinuidad } from '../../domain/validaciones';
 import { itemsDemo } from '../../data/demo';
 import { useProceso } from '../../state/ProcesoContext';
-import { AvisoDestacado, Franja } from '../components/Avisos';
+import { AvisoDestacado } from '../components/Avisos';
 import { ItemModal } from '../components/ItemModal';
 import { Confirmar } from '../components/Modal';
 import { ResumenCargaModal } from '../components/ResumenCargaModal';
@@ -168,10 +168,9 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
   return (
     <>
       {estado.datos.categoriaAplicaApu ? (
-        <>
-          <Franja>Si los ítems seleccionados tienen APU asociado, recuerde que debe generar el PDF del APU una vez diligencie toda la información requerida del paso 1.</Franja>
-          <AvisoDestacado>Los ítems clasificados como Pareto para tu proceso de contratación requieren la elaboración de APU</AvisoDestacado>
-        </>
+        <AvisoDestacado detalle="Si los ítems tienen APU asociado, genere el PDF del APU cuando diligencie toda la información del paso 1.">
+          Los ítems clasificados como Pareto para tu proceso de contratación requieren la elaboración de APU
+        </AvisoDestacado>
       ) : (
         <AvisoDestacado>Este proceso no requiere elaboración de APU según sus características</AvisoDestacado>
       )}
@@ -179,14 +178,14 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
       <section className="tarjeta paso">
         <div className="acciones-listado">
           {editable && (
-            <>
+            <div className="acciones-listado__grupo" data-guia="acciones">
               <button type="button" className="boton" onClick={() => setModalItem({ abierto: true, item: null })}>
                 <Plus size={20} /> Agregar ítem
               </button>
               <button type="button" className="boton" onClick={() => setTrmAbierto(true)}>
                 <DollarSign size={18} /> Agregar TRM
               </button>
-            </>
+            </div>
           )}
           <button type="button" className="boton boton--azul" disabled={estado.items.length === 0} onClick={descargarIndice}>
             <Download size={18} /> Descargar Índice APU
@@ -194,7 +193,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
           <button type="button" className="boton boton--azul" disabled title="La generación del PDF del APU no está disponible en el piloto">
             <FileDown size={18} /> PDF APU
           </button>
-          <div className="carga-masiva">
+          <div className="carga-masiva" data-guia="carga-masiva">
             <span className="carga-masiva__titulo">Carga masiva</span>
             <button type="button" className="boton" onClick={descargarPlantilla} title={estado.items.length > 0 ? 'Incluye los ítems actuales' : 'Plantilla vacía'}>
               <Download size={18} /> Descargar plantilla
@@ -215,7 +214,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
           </div>
         )}
 
-        <div className="tabla-contenedor">
+        <div className="tabla-contenedor" data-guia="grilla">
           <table className="tabla tabla--items">
             <thead>
               <tr>
@@ -240,7 +239,9 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
                   </button>
                 </th>
                 <th>Observaciones</th>
-                <th className="col-acciones">Acciones</th>
+                <th className="col-acciones" data-guia="acciones-item">
+                  Acciones
+                </th>
               </tr>
               <tr className="tabla__filtros">
                 <th className="col-check" />
@@ -306,7 +307,6 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
                     <td>{precioCelda(i)}</td>
                     <td>
                       {porcentaje(costoDirecto > 0 ? valor / costoDirecto : 0)}
-                      {esPareto && <span className="insignia insignia--pareto">Pareto</span>}
                     </td>
                     <td className="celda--descripcion">{i.observaciones}</td>
                     <td className="col-acciones">
@@ -326,11 +326,11 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
 
         <div className="pie-listado">
           <span>
-            {estado.items.length} ítem(s) · {pareto.size} en Pareto · Si deseas conocer más valores referentes puedes consultar <strong>Qlik Sense</strong> y{' '}
-            <strong>Máximo</strong>.
+            {estado.items.length} ítem(s) · <span className="leyenda-pareto" aria-hidden="true" /> {pareto.size} en Pareto · Más valores referentes en{' '}
+            <strong>Qlik Sense</strong> y <strong>Máximo</strong>.
           </span>
           {editable ? (
-            <button type="button" className="boton boton--ancho" onClick={continuar}>
+            <button type="button" className="boton boton--ancho" onClick={continuar} data-guia="continuar">
               Continuar
             </button>
           ) : (

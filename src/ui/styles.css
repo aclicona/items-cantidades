@@ -239,6 +239,32 @@ h2, h3 { margin: 0; }
 .revision legend { font-weight: 700; padding: 0 6px; color: var(--verde); }
 .barra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 
+/* ---------- Ayudas de primer uso ---------- */
+.guia { position: fixed; inset: 0; z-index: 950; }
+.guia__foco { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5); outline: 3px solid var(--verde-brillante); outline-offset: 0; pointer-events: none; transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease; }
+.guia__tarjeta { position: fixed; background: #fff; border-radius: 16px; padding: 16px 20px 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); border-top: 6px solid var(--verde); transition: top 0.25s ease, left 0.25s ease; }
+.guia__cabecera { display: flex; justify-content: space-between; align-items: center; }
+.guia__contador { font-size: 12px; font-weight: 700; color: var(--texto-suave); text-transform: uppercase; letter-spacing: 0.4px; }
+.guia__cerrar { display: grid; place-items: center; width: 28px; height: 28px; border: none; border-radius: 50%; background: transparent; color: var(--texto-suave); cursor: pointer; }
+.guia__cerrar:hover { background: var(--aviso-info); }
+.guia__titulo { color: var(--verde); font-size: 19px; margin: 6px 0 6px; }
+.guia__texto { margin: 0 0 12px; line-height: 1.45; }
+.guia__puntos { display: flex; gap: 6px; margin-bottom: 12px; }
+.guia__punto { width: 8px; height: 8px; border-radius: 50%; background: var(--divisor); }
+.guia__punto--activo { background: var(--verde); width: 20px; border-radius: 4px; }
+.guia__pie { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.guia__navegacion { display: flex; gap: 8px; }
+.boton--compacto { height: 32px; padding: 0 16px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .guia__foco, .guia__tarjeta { transition: none; } }
+
+/* ---------- Accesibilidad y estados ---------- */
+:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.boton:focus-visible, .stepper__paso:focus-visible, .tarjeta-opcion:focus-visible { outline: 3px solid var(--azul); outline-offset: 3px; }
+.stepper__paso--hecho .stepper__circulo { background: var(--verde-brillante); color: #fff; }
+.stepper__paso--hecho .stepper__etiqueta { color: var(--texto); }
+.acciones-listado__grupo { display: flex; gap: 10px; flex-wrap: wrap; }
+.enlace--bloque { display: block; width: 100%; text-align: center; margin-top: 10px; font-size: 13px; }
+
 /* ---------- V2: utilidades ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .texto-centrado { text-align: center; }
@@ -381,3 +407,19 @@ h2, h3 { margin: 0; }
 .tabla--compacta { width: auto; }
 .tabla--documentos { max-width: 640px; margin: 0 auto; }
 .tabla--documentos td { text-align: center; font-weight: 700; }
+
+/* ---------- Menos recuadros (pantalla menos saturada) ---------- */
+.cabecera-modulo { padding: 0; }
+.cabecera-modulo .barra-estado { border-bottom: 1px solid #ececec; }
+.cabecera-modulo .stepper { padding: 16px 16px 14px; }
+.aviso-destacado { justify-content: flex-start; padding: 4px 8px; min-height: 0; font-size: 18px; }
+.aviso-destacado > div { display: grid; gap: 2px; }
+.aviso-destacado__detalle { font-size: 14px; font-weight: 400; color: var(--texto-suave); }
+.tabla td + td, .tabla th + th { border-left: none; }
+.pregunta { border: none; padding: 4px 0 12px; border-bottom: 1px solid #ececec; border-radius: 0; }
+.metricas { display: flex; flex-wrap: wrap; gap: 0; margin-top: 16px; border-top: 1px solid #ececec; padding-top: 12px; }
+.metricas div { background: none; border-radius: 0; padding: 4px 24px 4px 0; margin-right: 24px; border-right: 1px solid #ececec; }
+.metricas div:last-child { border-right: none; }
+.metricas div:last-child dd { color: var(--verde); }
+.leyenda-pareto { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--pareto); border: 1px solid #b9dc8a; vertical-align: -1px; }
+.panel__simulacion { border-top: 1px solid #ececec; }

@@ -5,6 +5,8 @@ import {
   BookText,
   Bot,
   CalendarDays,
+  Check,
+  CircleHelp,
   CalendarSearch,
   ChevronLeft,
   ClipboardCheck,
@@ -91,7 +93,7 @@ function Dato({ icono, etiqueta, children }: { readonly icono: ReactNode; readon
   );
 }
 
-export function PanelInformacion() {
+export function PanelInformacion({ onReactivarAyudas }: { readonly onReactivarAyudas: () => void }) {
   const { estado, dispatch, reiniciar } = useProceso();
   const [confirmar, setConfirmar] = useState(false);
   const d = estado.datos;
@@ -143,6 +145,9 @@ export function PanelInformacion() {
         <button type="button" className="boton boton--secundario boton--bloque" onClick={() => setConfirmar(true)}>
           Reiniciar proceso de demostración
         </button>
+        <button type="button" className="enlace enlace--bloque" onClick={onReactivarAyudas}>
+          Volver a mostrar las ayudas de primer uso
+        </button>
       </details>
       <Confirmar
         abierto={confirmar}
@@ -168,13 +173,18 @@ const INSTRUCCIONES: readonly string[] = [
   'Paso 4: seleccione el tipo de aceptación. Paso 5: cargue los documentos soporte, previsualice el documento y finalice.',
 ];
 
-export function BarraEstado({ ocultarInstrucciones = false }: { readonly ocultarInstrucciones?: boolean }) {
+interface BarraEstadoProps {
+  readonly ocultarInstrucciones?: boolean;
+  readonly onAyuda: () => void;
+}
+
+export function BarraEstado({ ocultarInstrucciones = false, onAyuda }: BarraEstadoProps) {
   const { estado } = useProceso();
   const [modal, setModal] = useState<'instrucciones' | 'historial' | null>(null);
   const { costoDirecto } = calcularTotales(estado.items, estado.aiu);
 
   return (
-    <section className="tarjeta barra-estado">
+    <section className="barra-estado" data-guia="estado">
       <h2 className="barra-estado__titulo">Estado del documento</h2>
       <EstadoIndicador valor={estado.estado} />
       <dl className="barra-estado__presupuesto">
@@ -189,6 +199,9 @@ export function BarraEstado({ ocultarInstrucciones = false }: { readonly ocultar
         )}
         <button type="button" className="boton" onClick={() => setModal('historial')}>
           <FileClock size={20} /> Historial
+        </button>
+        <button type="button" className="boton boton--secundario" onClick={onAyuda} title="Ver la ayuda de este paso">
+          <CircleHelp size={20} /> Ayuda
         </button>
       </div>
 
@@ -226,12 +239,13 @@ export const PASOS = ['Listado artículos y cantidades', 'Administración y util
 
 interface StepperProps {
   readonly paso: number;
+  readonly alcanzado: number;
   readonly onIr: (paso: number) => void;
 }
 
-export function Stepper({ paso, onIr }: StepperProps) {
+export function Stepper({ paso, alcanzado, onIr }: StepperProps) {
   return (
-    <nav className="tarjeta stepper" aria-label="Pasos del módulo">
+    <nav className="stepper" aria-label="Pasos del módulo" data-guia="stepper">
       {PASOS.map((titulo, i) => (
         <div key={titulo} className="stepper__tramo">
           {i > 0 && (
@@ -241,11 +255,12 @@ export function Stepper({ paso, onIr }: StepperProps) {
           )}
           <button
             type="button"
-            className={`stepper__paso${i === paso ? ' stepper__paso--activo' : ''}`}
+            className={`stepper__paso${i === paso ? ' stepper__paso--activo' : i < alcanzado ? ' stepper__paso--hecho' : ''}`}
+            title={i > alcanzado ? 'Complete las etapas anteriores para habilitar este paso' : undefined}
             aria-current={i === paso ? 'step' : undefined}
             onClick={() => onIr(i)}
           >
-            <span className="stepper__circulo">{i + 1}</span>
+            <span className="stepper__circulo">{i < alcanzado && i !== paso ? <Check size={22} strokeWidth={3} aria-label="completado" /> : i + 1}</span>
             <span className="stepper__etiqueta">{titulo}</span>
           </button>
         </div>

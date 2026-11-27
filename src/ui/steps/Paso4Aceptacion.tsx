@@ -29,7 +29,7 @@ export function Paso4Aceptacion({ onContinuar }: Props) {
   return (
     <section className="tarjeta paso">
       <p className="paso__instruccion">Selecciona el tipo de aceptación de los ítems</p>
-      <div className="tarjetas-opcion" role="radiogroup" aria-label="Tipo de aceptación">
+      <div className="tarjetas-opcion" role="radiogroup" aria-label="Tipo de aceptación" data-guia="aceptacion">
         {OPCIONES.map(([valor, etiqueta, Icono]) => {
           const activa = estado.tipoAceptacion === valor;
           return (
@@ -49,7 +49,7 @@ export function Paso4Aceptacion({ onContinuar }: Props) {
         })}
       </div>
       <div className="pie-paso pie-paso--centrado">
-        <button type="button" className="boton" onClick={continuar}>
+        <button type="button" className="boton" onClick={continuar} data-guia="continuar">
           Continuar
         </button>
       </div>

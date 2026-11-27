@@ -62,11 +62,15 @@ export function Paso5Documentos({ nombreDocumento, onPrevisualizar, onDescargarD
             Carga los documentos soporte necesarios: memorias de cálculo de APU, soporte del aplicativo de bienes o cotizaciones de mercado. Puedes cargar
             archivos .zip. <strong>Asegúrate que el peso total de los archivos no supere 15MB.</strong>
           </p>
-          <ZonaCarga deshabilitada={!editable} onArchivos={adjuntar} />
+          <div data-guia="zona-soportes">
+            <ZonaCarga deshabilitada={!editable} onArchivos={adjuntar} />
+          </div>
           <p className={peso > MAX_ADJUNTOS_BYTES ? 'texto-error' : 'ayuda'}>Peso total: {mb(peso)} de 15 MB</p>
         </div>
         <div className="columna-archivos">
-          <ArchivosCargados archivos={archivos} editable={editable} onQuitar={(id) => dispatch({ type: 'QUITAR_ADJUNTO', id })} onDescargarGenerado={onDescargarDocumento} />
+          <div data-guia="archivos">
+            <ArchivosCargados archivos={archivos} editable={editable} onQuitar={(id) => dispatch({ type: 'QUITAR_ADJUNTO', id })} onDescargarGenerado={onDescargarDocumento} />
+          </div>
           {editable && pendientes.length > 0 && (
             <div className="pendientes">
               <strong>Pendiente para finalizar:</strong>
@@ -78,11 +82,11 @@ export function Paso5Documentos({ nombreDocumento, onPrevisualizar, onDescargarD
             </div>
           )}
           <div className="pie-paso">
-            <button type="button" className="boton boton--ancho" onClick={onPrevisualizar}>
+            <button type="button" className="boton boton--ancho" onClick={onPrevisualizar} data-guia="previsualizar">
               Previsualizar
             </button>
             {editable && (
-              <button type="button" className="boton boton--ancho" onClick={finalizar}>
+              <button type="button" className="boton boton--ancho" onClick={finalizar} data-guia="finalizar">
                 Guardar y finalizar
               </button>
             )}

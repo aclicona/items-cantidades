@@ -1,22 +1,15 @@
 import { CircleAlert, Info, MessageCircleWarning } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-/** Franja delgada con ícono de exclamación (p. ej. recordatorio del PDF del APU). */
-export function Franja({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="tarjeta franja" role="note">
-      <CircleAlert size={30} />
-      <span>{children}</span>
-    </div>
-  );
-}
-
 /** Aviso destacado con ícono grande (p. ej. ítems Pareto requieren APU). */
-export function AvisoDestacado({ children }: { readonly children: ReactNode }) {
+export function AvisoDestacado({ children, detalle }: { readonly children: ReactNode; readonly detalle?: ReactNode }) {
   return (
-    <div className="tarjeta aviso-destacado" role="note">
-      <CircleAlert size={46} />
-      <span>{children}</span>
+    <div className="aviso-destacado" role="note">
+      <CircleAlert size={40} />
+      <div>
+        <span>{children}</span>
+        {detalle && <small className="aviso-destacado__detalle">{detalle}</small>}
+      </div>
     </div>
   );
 }

@@ -1,10 +1,13 @@
 import { CircleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ETIQUETA_ESTADO } from '../domain/types';
 import { useProceso } from '../state/ProcesoContext';
 import { BarraEstado, Encabezado, PanelInformacion, PASOS, Stepper, USUARIO_PILOTO } from './components/Marco';
 import { Modal } from './components/Modal';
 import { ToastsProvider, useToasts } from './components/Toasts';
+import { GUIA_POR_PASO, type IdGuia } from './guias/contenido';
+import { GuiaPaso } from './guias/GuiaPaso';
+import { guiaVista, marcarGuiaVista, reiniciarGuias, type AlmacenGuias } from './guias/progreso';
 import { Paso1Listado } from './steps/Paso1Listado';
 import { Paso2Aiu } from './steps/Paso2Aiu';
 import { Paso3Reajuste } from './steps/Paso3Reajuste';
@@ -13,6 +16,19 @@ import { Paso5Documentos } from './steps/Paso5Documentos';
 import { Previsualizacion } from './steps/Previsualizacion';
 
 const nombreDocumento = (crw: string) => `003-Ítems y cantidades (presupuestación) ${crw}.xlsx`;
+const RETARDO_AYUDA_MS = 350;
+
+/** localStorage si está disponible; si no, memoria de la sesión (las ayudas se repetirán). */
+function crearAlmacenGuias(): AlmacenGuias {
+  try {
+    const almacen = window.localStorage;
+    almacen.getItem('');
+    return almacen;
+  } catch {
+    const memoria = new Map<string, string>();
+    return { getItem: (k) => memoria.get(k) ?? null, setItem: (k, v) => void memoria.set(k, v), removeItem: (k) => void memoria.delete(k) };
+  }
+}
 
 export function App() {
   return (
@@ -33,6 +49,29 @@ function Pantalla() {
   // En solo lectura se navega libremente; en edición se avanza con «Continuar».
   const navegacionLibre = !editable;
   const documento = nombreDocumento(estado.datos.crw);
+
+  // Ayudas de primer uso: se abren solas la primera vez que se entra a cada paso.
+  const almacenGuias = useMemo(crearAlmacenGuias, []);
+  const [guiaAbierta, setGuiaAbierta] = useState<IdGuia | null>(null);
+  const idGuia: IdGuia = previsualizando ? 'previsualizacion' : GUIA_POR_PASO[paso];
+  const notificacionVisible = notificacionApu && editable;
+  useEffect(() => {
+    const aplica = editable || previsualizando;
+    if (!aplica || notificacionVisible || guardado === 'cargando' || guiaVista(almacenGuias, idGuia)) return;
+    const t = setTimeout(() => setGuiaAbierta(idGuia), RETARDO_AYUDA_MS);
+    return () => clearTimeout(t);
+  }, [idGuia, editable, previsualizando, notificacionVisible, guardado, almacenGuias]);
+  const cerrarGuia = useCallback(() => {
+    setGuiaAbierta((actual) => {
+      if (actual) marcarGuiaVista(almacenGuias, actual);
+      return null;
+    });
+  }, [almacenGuias]);
+  const reactivarAyudas = () => {
+    reiniciarGuias(almacenGuias);
+    toasts.exito('Las ayudas se mostrarán de nuevo al ingresar a cada paso');
+    setGuiaAbierta(idGuia);
+  };
 
   const irA = (n: number) => {
     if (navegacionLibre || n <= alcanzado) {
@@ -74,14 +113,16 @@ function Pantalla() {
         </p>
       )}
       <div className={panelVisible ? 'contenido' : 'contenido contenido--sin-panel'}>
-        {panelVisible && <PanelInformacion />}
+        {panelVisible && <PanelInformacion onReactivarAyudas={reactivarAyudas} />}
         <main className="principal">
-          <BarraEstado ocultarInstrucciones={previsualizando} />
+          <div className="tarjeta cabecera-modulo">
+            <BarraEstado ocultarInstrucciones={previsualizando} onAyuda={() => setGuiaAbierta(idGuia)} />
+            {!previsualizando && <Stepper paso={paso} alcanzado={navegacionLibre ? PASOS.length : alcanzado} onIr={irA} />}
+          </div>
           {previsualizando ? (
             <Previsualizacion nombreDocumento={documento} onVolver={() => setPrevisualizando(false)} onDescargar={descargarDocumento} />
           ) : (
             <>
-              <Stepper paso={paso} onIr={irA} />
               {!editable && (
                 <p className="alerta alerta--info">
                   Modo solo lectura: el módulo está {ETIQUETA_ESTADO[estado.estado].toLowerCase()} o el rol activo no es el Requeridor.
@@ -99,8 +140,9 @@ function Pantalla() {
         </main>
       </div>
 
+      <GuiaPaso id={guiaAbierta} onCerrar={cerrarGuia} />
       <Modal
-        abierto={notificacionApu && editable}
+        abierto={notificacionVisible}
         titulo="Notificación automática de APU"
         onCerrar={() => setNotificacionApu(false)}
         pie={

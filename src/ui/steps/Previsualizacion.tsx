@@ -35,7 +35,7 @@ export function Previsualizacion({ nombreDocumento, onVolver, onDescargar }: Pro
   return (
     <section className="tarjeta paso documento">
       {/* Mejora UX: las pestañas van arriba (en la app actual están al pie, fuera de la vista). */}
-      <div className="pestanas-pildora pestanas-pildora--izquierda" role="tablist">
+      <div className="pestanas-pildora pestanas-pildora--izquierda" role="tablist" data-guia="pestanas-documento">
         {PESTANAS.map(([valor, etiqueta]) => (
           <button
             key={valor}
@@ -195,7 +195,7 @@ export function Previsualizacion({ nombreDocumento, onVolver, onDescargar }: Pro
         </>
       )}
 
-      <div className="pie-paso">
+      <div className="pie-paso" data-guia="volver-documento">
         <button type="button" className="boton boton--secundario boton--ancho" onClick={onDescargar}>
           Descargar documento
         </button>
