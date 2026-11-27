@@ -1,5 +1,5 @@
 /** Transiciones inmutables del módulo. Ver docs/SPEC.md §2. */
-import { claveAiu } from '../domain/calculos';
+import { claveAiu, precioReferenteUnitario } from '../domain/calculos';
 import { extraerAiuDeItems } from '../domain/plantilla';
 import type {
   Adjunto,
@@ -35,6 +35,16 @@ const EDITABLES: readonly EstadoModulo[] = ['EN_EDICION', 'RECHAZADO'];
 export const esEditable = (estado: EstadoModulo): boolean => EDITABLES.includes(estado);
 
 const FUENTES_APU: readonly FuentePrecio[] = ['APU_HOMOLOGADO', 'APU_GENERICO'];
+
+/** «Aplicar a todos» solo asigna la fuente donde produce un precio válido para el tipo de ítem. */
+function fuenteAplicable(item: Item, fuente: FuentePrecio): boolean {
+  const esBin = item.clasificacion === 'BIN';
+  if (esBin && FUENTES_APU.includes(fuente)) return false;
+  if (!esBin && fuente === 'APLICATIVO_BIENES') return false;
+  const precio = precioReferenteUnitario({ ...item, fuentePrecio: fuente });
+  if (precio === null) return false;
+  return esBin && fuente === 'APLICATIVO_BIENES' ? precio >= 0 : precio > 0;
+}
 
 function soloEditable(estado: EstadoProceso, siguiente: () => EstadoProceso): EstadoProceso {
   return esEditable(estado.estado) ? siguiente() : estado;
@@ -82,9 +92,7 @@ export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
     case 'APLICAR_FUENTE_TODOS':
       return soloEditable(estado, () => ({
         ...estado,
-        items: estado.items.map((i) =>
-          i.clasificacion === 'BIN' && FUENTES_APU.includes(accion.fuente) ? i : { ...i, fuentePrecio: accion.fuente },
-        ),
+        items: estado.items.map((i) => (fuenteAplicable(i, accion.fuente) ? { ...i, fuentePrecio: accion.fuente } : i)),
       }));
 
     case 'ASIGNAR_TRM':

@@ -84,7 +84,11 @@ function valorCelda(valor: ExcelJS.CellValue): unknown {
 const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Lee la primera hoja visible por nombre de encabezado (V1 o V2). */
+const MAX_BYTES_PLANTILLA = 10 * 1024 * 1024;
+const MAX_FILAS_PLANTILLA = 10_000;
+
 export async function leerPlantilla(archivo: File): Promise<FilaPlantilla[]> {
+  if (archivo.size > MAX_BYTES_PLANTILLA) throw new ErrorExcel('La plantilla supera 10 MB. Divida la carga en varios archivos.');
   const libro = new ExcelJS.Workbook();
   try {
     await libro.xlsx.load(await archivo.arrayBuffer());
@@ -106,6 +110,9 @@ export async function leerPlantilla(archivo: File): Promise<FilaPlantilla[]> {
   if (faltantes.length > 0) throw new ErrorExcel(`La plantilla no tiene las columnas obligatorias: ${faltantes.join(', ')}.`);
 
   const filas: FilaPlantilla[] = [];
+  if (hoja.rowCount > MAX_FILAS_PLANTILLA + 1) {
+    throw new ErrorExcel(`La plantilla tiene más de ${MAX_FILAS_PLANTILLA} filas (o filas con formato vacías al final). Elimínelas o divida la carga.`);
+  }
   for (let n = 2; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
     const valores: Record<string, unknown> = {};

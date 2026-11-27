@@ -57,6 +57,22 @@ describe('V2 — plantilla real', () => {
     ]);
   });
 
+  test('rechaza un código GIP del tipo equivocado (revisión M4)', () => {
+    const r = procesarPlantilla([filaReal(2, { 'Código GIP APU Homologado': G.id })], [], buscar, id);
+    expect(r.validos).toHaveLength(0);
+    expect(r.errores[0]).toEqual({
+      fila: 2,
+      codigo: '408496',
+      mensaje: `El código GIP ${G.id} no corresponde a un APU homologado del ítem 408496`,
+      tipo: 'GIP',
+    });
+  });
+
+  test('«Otro» ya no es una fuente permitida en V2 (revisión L11)', () => {
+    const r = procesarPlantilla([filaReal(2, { 'Precio referente unitario': 'Otro' })], [], buscar, id);
+    expect(r.errores[0].mensaje).toBe('El precio referente unitario debe ser una de las opciones permitidas');
+  });
+
   test('exporta con los encabezados de la plantilla real', () => {
     expect(ENCABEZADOS[0]).toBe('Codigo del item');
     expect(ENCABEZADOS).toContain('Código GIP APU Genérico');

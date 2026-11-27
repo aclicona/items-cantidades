@@ -271,7 +271,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
                   value={b.moneda}
                   onChange={(e) => {
                     const m = e.target.value;
-                    setB((prev) => ({ ...prev, moneda: m, trm: m === 'COP' ? '1' : String(trmGlobal?.[m] ?? prev.trm) }));
+                    setB((prev) => ({ ...prev, moneda: m, trm: m === 'COP' ? '1' : trmGlobal?.[m] !== undefined ? String(trmGlobal[m]) : '' }));
                   }}
                 >
                   {[...new Set([...MONEDAS, b.moneda])].map((m) => (
@@ -354,6 +354,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
         seleccionadoId={b.apuSeleccionadoId}
         onCerrar={() => setSelectorApu(null)}
         onSeleccionar={seleccionarApu}
+        bloqueoGenerico={articulo?.apus.some((a) => a.tipo === 'HOMOLOGADO') ? MSG_PRIORIDAD_HOMOLOGADO : undefined}
       />
     </>
   );

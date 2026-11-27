@@ -26,7 +26,8 @@ export function Paso2Aiu({ onContinuar }: Props) {
   const grupos = useMemo(() => [...new Set(bloques.map((b) => b.grupo))].sort(compararTexto), [bloques]);
   const [pestana, setPestana] = useState<string | null>(null);
   const activa = pestana !== null && grupos.includes(pestana) ? pestana : (grupos[0] ?? null);
-  const habilitado = estado.aiuHabilitado === true;
+  // Estados guardados antes de V2 no tienen la respuesta: se deduce de la configuración existente.
+  const habilitado = estado.aiuHabilitado ?? Object.values(estado.aiu).some((c) => c.modalidad === 'AIU');
   const memorias = estado.adjuntos.filter((a) => a.categoria === 'MEMORIA_AIU');
   const conSubgrupo = bloques.some((b) => b.grupo === activa && b.subgrupoEtiqueta !== '');
 

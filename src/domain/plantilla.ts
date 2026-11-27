@@ -1,7 +1,7 @@
 /** Plantilla de carga masiva: validación por fila y exportación. Ver docs/SPEC.md §6.3. */
 import { calcularPareto, claveAiu, normalizarSubgrupo, parsearPorcentaje, precioReferenteUnitario } from './calculos';
 import type { Articulo, ConfigAiu, FuentePrecio, Item, TipoApu } from './types';
-import { ETIQUETA_FUENTE, FUENTES_PRECIO } from './types';
+import { ETIQUETA_FUENTE, FUENTES_V2 } from './types';
 import { validarItem } from './validaciones';
 
 /** Encabezados de la plantilla real V2 (items_y_cantidades0021.xlsx), en su orden. */
@@ -83,8 +83,8 @@ const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '');
 const claveFuente = (t: string) => sinTildes(t).toLowerCase().replace(/^valor\s+/, '').replace(/\s+/g, ' ').trim();
 
 const ALIAS_FUENTE: ReadonlyMap<string, FuentePrecio> = new Map<string, FuentePrecio>([
-  ...FUENTES_PRECIO.map((f): [string, FuentePrecio] => [claveFuente(ETIQUETA_FUENTE[f]), f]),
-  ['otro', 'OTRO'],
+  // V2: la lista de SharePoint vigente no incluye «Otro».
+  ...FUENTES_V2.map((f): [string, FuentePrecio] => [claveFuente(ETIQUETA_FUENTE[f]), f]),
   ['apu genericos', 'APU_GENERICO'],
   ['fuente interna', 'OTRAS_FUENTES_INTERNAS'],
   ['otras fuentes internas', 'OTRAS_FUENTES_INTERNAS'],
@@ -136,8 +136,8 @@ function construirItem(fila: FilaPlantilla, articulo: Articulo, fuente: FuentePr
   const apuH = esBin ? null : apuDeTipo(articulo, 'HOMOLOGADO', celdaH);
   const apuG = esBin ? null : apuDeTipo(articulo, 'GENERICO', celdaG);
 
-  const gipH = esBin ? undefined : articulo.apus.find((a) => a.id === texto(v['Código GIP APU Homologado']));
-  const gipG = esBin ? undefined : articulo.apus.find((a) => a.id === texto(v['Código GIP APU Genérico']));
+  const gipH = esBin ? undefined : articulo.apus.find((a) => a.tipo === 'HOMOLOGADO' && a.id === texto(v['Código GIP APU Homologado']));
+  const gipG = esBin ? undefined : articulo.apus.find((a) => a.tipo === 'GENERICO' && a.id === texto(v['Código GIP APU Genérico']));
   let apuSeleccionado = gipH ?? gipG ?? null;
   if (apuSeleccionado === null) {
     if (fuente === 'APU_HOMOLOGADO' || (fuente !== 'APU_GENERICO' && celdaH !== null)) apuSeleccionado = apuH;
@@ -231,11 +231,18 @@ export function procesarPlantilla(
       rechazar(`El porcentaje de ${pctInvalido} debe estar entre 0% y 100%`);
       continue;
     }
-    const gipInvalido = (['Homologado', 'Genérico'] as const)
-      .map((t) => texto(fila.valores[`Código GIP APU ${t}`]))
-      .find((gip) => gip !== '' && !articulo.apus.some((a) => a.id === gip));
-    if (gipInvalido !== undefined) {
-      errores.push({ fila: fila.numero, codigo: codigoTexto, mensaje: `El código GIP ${gipInvalido} no corresponde a un APU del ítem ${codigo}`, tipo: 'GIP' });
+    const errorGip = (['HOMOLOGADO', 'GENERICO'] as const)
+      .map((tipo) => {
+        const gip = texto(fila.valores[`Código GIP APU ${tipo === 'HOMOLOGADO' ? 'Homologado' : 'Genérico'}`]);
+        if (gip === '') return null;
+        const apu = articulo.apus.find((a) => a.id === gip);
+        if (!apu) return `El código GIP ${gip} no corresponde a un APU del ítem ${codigo}`;
+        if (apu.tipo !== tipo) return `El código GIP ${gip} no corresponde a un APU ${tipo === 'HOMOLOGADO' ? 'homologado' : 'genérico'} del ítem ${codigo}`;
+        return null;
+      })
+      .find((m) => m !== null);
+    if (errorGip) {
+      errores.push({ fila: fila.numero, codigo: codigoTexto, mensaje: errorGip, tipo: 'GIP' });
       continue;
     }
     const item = construirItem(fila, articulo, fuente, nuevoId());

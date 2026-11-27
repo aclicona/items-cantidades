@@ -11,10 +11,12 @@ interface Props {
   readonly seleccionadoId: string | null;
   readonly onCerrar: () => void;
   readonly onSeleccionar: (apu: Apu) => void;
+  /** Motivo por el que no se puede elegir un APU genérico (prioridad del homologado). */
+  readonly bloqueoGenerico?: string;
 }
 
 /** «Seleccionar APU»: tabla de APU disponibles (código GIP, descripción, planta, valor, fecha). */
-export function SeleccionarApuModal({ abierto, articulo, tipo, seleccionadoId, onCerrar, onSeleccionar }: Props) {
+export function SeleccionarApuModal({ abierto, articulo, tipo, seleccionadoId, onCerrar, onSeleccionar, bloqueoGenerico }: Props) {
   const [elegido, setElegido] = useState<string | null>(seleccionadoId);
   useEffect(() => {
     if (abierto) setElegido(seleccionadoId);
@@ -23,7 +25,9 @@ export function SeleccionarApuModal({ abierto, articulo, tipo, seleccionadoId, o
   if (!articulo) return null;
   const apus = articulo.apus.filter((a) => a.tipo === tipo);
   const etiquetaTipo = tipo === 'HOMOLOGADO' ? 'APU HOMOLOGADO' : 'APU GENÉRICO';
-  const seleccionado = apus.find((a) => a.id === elegido);
+  // El mensaje va dentro del modal: un toast quedaría debajo del <dialog> (top layer).
+  const bloqueado = tipo === 'GENERICO' && bloqueoGenerico !== undefined;
+  const seleccionado = bloqueado ? undefined : apus.find((a) => a.id === elegido);
 
   return (
     <Modal
@@ -42,7 +46,13 @@ export function SeleccionarApuModal({ abierto, articulo, tipo, seleccionadoId, o
         </>
       }
     >
-      <Nota tipo="info">Seleccione el APU que desea utilizar como valor de referencia.</Nota>
+      {bloqueado ? (
+        <p className="alerta alerta--error" role="alert">
+          {bloqueoGenerico}
+        </p>
+      ) : (
+        <Nota tipo="info">Seleccione el APU que desea utilizar como valor de referencia.</Nota>
+      )}
       <p className="ayuda">
         <strong>Ítem:</strong> {articulo.codigo} | {articulo.descripcion}
       </p>

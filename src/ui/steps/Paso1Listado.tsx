@@ -366,7 +366,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
       <Confirmar
         abierto={aplicarFuente !== null}
         titulo="Aplicar a todos los ítems"
-        mensaje={aplicarFuente ? `¿Desea aplicar «${ETIQUETA_FUENTE[aplicarFuente]}» como precio referente unitario a todos los ítems? (Las fuentes APU no se aplican a ítems BIN.)` : ''}
+        mensaje={aplicarFuente ? `¿Desea aplicar «${ETIQUETA_FUENTE[aplicarFuente]}» como precio referente unitario a los demás ítems? Solo se aplicará en los ítems que tengan valor en esa fuente y en los que la fuente aplique a su tipo.` : ''}
         textoConfirmar="Sí"
         textoCancelar="No"
         onCancelar={() => setAplicarFuente(null)}

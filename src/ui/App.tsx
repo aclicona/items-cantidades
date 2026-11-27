@@ -58,9 +58,16 @@ function Pantalla() {
   useEffect(() => {
     const aplica = editable || previsualizando;
     if (!aplica || notificacionVisible || guardado === 'cargando' || guiaVista(almacenGuias, idGuia)) return;
-    const t = setTimeout(() => setGuiaAbierta(idGuia), RETARDO_AYUDA_MS);
-    return () => clearTimeout(t);
+    // Espera a que no haya un <dialog> abierto: la guía quedaría debajo de él (top layer).
+    const t = setInterval(() => {
+      if (document.querySelector('dialog[open]')) return;
+      clearInterval(t);
+      setGuiaAbierta(idGuia);
+    }, RETARDO_AYUDA_MS);
+    return () => clearInterval(t);
   }, [idGuia, editable, previsualizando, notificacionVisible, guardado, almacenGuias]);
+  // Al cambiar de paso se cierra la guía del paso anterior (sin marcarla como vista).
+  useEffect(() => setGuiaAbierta(null), [idGuia]);
   const cerrarGuia = useCallback(() => {
     setGuiaAbierta((actual) => {
       if (actual) marcarGuiaVista(almacenGuias, actual);

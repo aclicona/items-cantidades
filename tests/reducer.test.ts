@@ -44,8 +44,19 @@ describe('reducer', () => {
     expect(s3.aiu[claveAiu(nuevos[1])].pctAdministracion).toBe(0.15);
   });
 
+  test('APLICAR_FUENTE_TODOS solo asigna la fuente donde es válida (revisión M2)', () => {
+    let s = reducer(conItems(), { type: 'GUARDAR_ITEM', item: crearItem({ id: 'ser', valorAplicativoBienes: null }) });
+    s = reducer(s, { type: 'GUARDAR_ITEM', item: crearItem({ id: 'bin', clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES', valorAplicativoBienes: 5 }) });
+    // Aplicativo de bienes no se asigna a SER; una fuente sin valor tampoco.
+    const s2 = reducer(s, { type: 'APLICAR_FUENTE_TODOS', fuente: 'APLICATIVO_BIENES' });
+    expect(s2.items.find((i) => i.id === 'ser')?.fuentePrecio).toBe('CONSULTA_MERCADO');
+    const s3 = reducer(s, { type: 'APLICAR_FUENTE_TODOS', fuente: 'FUENTE_EXTERNA' });
+    expect(s3.items.find((i) => i.id === 'ser')?.fuentePrecio).toBe('CONSULTA_MERCADO');
+  });
+
   test('APLICAR_FUENTE_TODOS no asigna fuentes APU a ítems BIN', () => {
-    const s1 = reducer(conItems(), {
+    const conApu = reducer(conItems(), { type: 'GUARDAR_ITEM', item: { ...conItems().items[0], valorApuGenerico: 900 } });
+    const s1 = reducer(conApu, {
       type: 'GUARDAR_ITEM',
       item: crearItem({ id: 'bin', clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES' }),
     });

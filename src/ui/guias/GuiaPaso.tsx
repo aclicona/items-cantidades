@@ -27,7 +27,19 @@ export function GuiaPaso({ id, onCerrar }: Props) {
   const [indice, setIndice] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const principal = useRef<HTMLButtonElement>(null);
+  const tarjeta = useRef<HTMLElement>(null);
+  const focoPrevio = useRef<HTMLElement | null>(null);
   const idTitulo = useId();
+
+  // Guarda el foco al abrir y lo devuelve al cerrar.
+  useEffect(() => {
+    if (id) {
+      focoPrevio.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      return;
+    }
+    focoPrevio.current?.focus({ preventScroll: true });
+    focoPrevio.current = null;
+  }, [id]);
 
   // Solo las indicaciones cuyo elemento está en pantalla al abrir la guía.
   const indicaciones = useMemo(() => (id ? GUIAS[id].filter((i) => elementoDe(i) !== null) : []), [id]);
@@ -57,13 +69,32 @@ export function GuiaPaso({ id, onCerrar }: Props) {
     };
   }, [actual, medir]);
 
+  // El foco entra a la tarjeta cuando ya está pintada (rect calculado) y en cada indicación.
+  const visible = rect !== null;
+  useEffect(() => {
+    if (visible) principal.current?.focus({ preventScroll: true });
+  }, [visible, indice]);
+
   useEffect(() => {
     if (!actual) return;
-    principal.current?.focus();
     const tecla = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       if (e.key === 'Escape') onCerrar();
       if (e.key === 'ArrowRight' && indice < indicaciones.length - 1) setIndice(indice + 1);
       if (e.key === 'ArrowLeft' && indice > 0) setIndice(indice - 1);
+      if (e.key === 'Tab' && tarjeta.current) {
+        // Foco atrapado dentro de la tarjeta (aria-modal).
+        const enfocables = [...tarjeta.current.querySelectorAll<HTMLElement>('button')];
+        const [primero, ultimo] = [enfocables[0], enfocables[enfocables.length - 1]];
+        const dentro = tarjeta.current.contains(document.activeElement);
+        if (!dentro || (e.shiftKey && document.activeElement === primero)) {
+          e.preventDefault();
+          (e.shiftKey ? ultimo : primero)?.focus();
+        } else if (!e.shiftKey && document.activeElement === ultimo) {
+          e.preventDefault();
+          primero?.focus();
+        }
+      }
     };
     window.addEventListener('keydown', tecla);
     return () => window.removeEventListener('keydown', tecla);
@@ -84,7 +115,7 @@ export function GuiaPaso({ id, onCerrar }: Props) {
   return createPortal(
     <div className="guia" role="presentation">
       <div className="guia__foco" style={{ top: rect.top, left: rect.left, width: rect.width, height: rect.height }} aria-hidden="true" />
-      <section className="guia__tarjeta" role="dialog" aria-modal="true" aria-labelledby={idTitulo} style={{ top, left, width: ANCHO_TARJETA }}>
+      <section ref={tarjeta} className="guia__tarjeta" role="dialog" aria-modal="true" aria-labelledby={idTitulo} style={{ top, left, width: ANCHO_TARJETA }}>
         <header className="guia__cabecera">
           <span className="guia__contador">
             Ayuda · {indice + 1} de {indicaciones.length}
