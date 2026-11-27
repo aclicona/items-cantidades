@@ -1,0 +1,316 @@
+# SPEC — Piloto «Ítems y cantidades» (GenIA) como Power Apps Code App
+
+Versión 0.1 · Fuente: colección GenIA (work items de Azure DevOps indexados).
+Cada regla cita la HU o bug de origen para trazabilidad.
+
+---
+
+## 1. Objetivo y alcance
+
+Emular, en una Code App (React + TypeScript + Vite) ejecutable en local, el comportamiento
+funcional del módulo **Ítems y cantidades (Presupuestación)** de GenIA
+(Feature #908202, evoluciones #1049918, #1051124, #1067697).
+
+**Dentro del alcance**
+
+- Los 5 pasos del módulo: (1) Listado artículos y cantidades, (2) Administración y utilidad,
+  (3) Valor de reajuste, (4) Tipo de aceptación, (5) Anexar documentos soporte (#1097168).
+- Grilla de ítems, modales Agregar/Editar ítem, eliminación múltiple.
+- Precio referente unitario por fuente, TRM, valor total, % participación, Pareto 80 %.
+- Carga masiva (plantilla Excel), descarga de plantilla vacía y con datos, resumen de carga.
+- Validaciones de continuidad por metodología A/B/C/D y reglas de ítems BIN.
+- Subgrupo dentro de Grupo o zona con regla «todos o ninguno».
+- A&U por Grupo + Subgrupo + Clasificación; valor total del proceso.
+- Estados del módulo (En edición / En revisión / Finalizado / Rechazado) y modo solo lectura.
+- Generación del documento final `003-Ítems y cantidades (presupuestación) <CRW>.xlsx`.
+
+**Fuera del alcance (piloto)**
+
+- Integración real con Dataverse, Ariba, ERP, Azure Blob Storage, módulo APU y equipo GIP.
+  Se reemplazan por un repositorio local (`localStorage`) y un catálogo semilla.
+- Flujo de aprobadores extra (AdminTRD, #1035986) y revisión en bloque (#1078400).
+- Solicitud de homologación de APU (#1059057): el estado «pendiente» no se emula.
+- Creación/particularización de APU desde la interfaz (#1056825).
+- Envío de estructura a Ariba (#1094485).
+
+---
+
+## 2. Actores y estados
+
+| Actor | Acciones |
+|---|---|
+| Requeridor (primer revisor) | Diligencia los 5 pasos, guarda y envía a revisión |
+| Revisor (p. ej. Negociador) | Marca «Revisado» o «Rechazar» con observación obligatoria |
+
+Estados (#995452, #1078400, #1082079):
+
+```
+En edición ──Enviar a revisión──▶ En revisión ──Revisado (último revisor)──▶ Finalizado
+     ▲                               │
+     └──────────Rechazar─────────────┘ (estado Rechazado → editable por el Requeridor)
+```
+
+- Solo en **En edición** (o **Rechazado**) se habilitan: Agregar ítem, Cargar plantilla, Editar,
+  Eliminar, edición de pasos 2-5 (#1075900, #985882).
+- En cualquier otro estado el módulo se muestra **en solo lectura**, con el listado visible
+  (#1101667 criterio 4). La descarga de plantilla con datos y del documento sigue disponible.
+- El piloto configura la secuencia de revisión como `Requeridor → Negociador`.
+
+---
+
+## 3. Datos del proceso (panel lateral)
+
+Parámetros que condicionan las reglas (#960352, #1060517):
+
+| Campo | Valores |
+|---|---|
+| ID (CRW) | texto |
+| Tipo de solicitud | `NUEVA_NECESIDAD` \| `RENOVACION` |
+| Tracto sucesivo / recurrente | sí / no |
+| Categoría aplica elaboración de APU | sí / no |
+| Presupuesto estimado UI | moneda (informativo) |
+
+En el piloto estos parámetros se editan desde el panel para simular distintos procesos.
+
+---
+
+## 4. Modelo de datos
+
+### 4.1 Artículo de catálogo (origen ERP)
+
+| Campo | Tipo | Nota |
+|---|---|---|
+| codigo | entero 0–999 999 | clave |
+| descripcion | texto | no editable en la grilla (#930449) |
+| unidadMedida | texto | no editable |
+| clasificacion | `BIN` \| `SER` \| `OBR` | Bienes / Servicios / Obra |
+| apus | lista `{ id, tipo: HOMOLOGADO \| GENERICO, valor }` | APU disponibles en la BD |
+
+### 4.2 Ítem del proceso
+
+| Campo | Regla |
+|---|---|
+| id | generado |
+| grupo (Grupo o zona) | texto ≤ 256 (#908329) |
+| subgrupo | opcional, ≤ 100, requiere grupo (#1094478) |
+| codigo | debe existir en catálogo (#908328, #1070571) |
+| moneda | 3 letras, por defecto `COP` |
+| trm | > 0; `COP` ⇒ 1 (#931463) |
+| cantidad | > 0 (#1067887) |
+| apuSeleccionadoId | uno de los APU del artículo (solo SER/OBR) |
+| valorApuHomologado / valorApuGenerico | derivados del APU seleccionado |
+| valorAplicativoBienes, valorOtrasFuentesInternas, valorFuenteExterna, valorConsultaMercado | ≥ 0, máx. 2 decimales |
+| fuentePrecio | `APU_HOMOLOGADO` \| `APU_GENERICO` \| `APLICATIVO_BIENES` \| `OTRAS_FUENTES_INTERNAS` \| `FUENTE_EXTERNA` \| `CONSULTA_MERCADO` \| `OTRO` |
+| valorOtro | obligatorio y > 0 si `fuentePrecio = OTRO` (#908326, #964332) |
+| observaciones | texto libre, editable (#1008101) |
+| pctAdministracion / pctUtilidad | opcionales, solo para precargar el paso 2 (#1056727) |
+
+Unicidad: **Grupo + Código** (unique together, #908328, #908329).
+
+### 4.3 Datos de pasos 2–5
+
+- `aiu[clave]` con `clave = grupo | subgrupoNormalizado | clasificacion`:
+  `{ modalidad: TODO_COSTO | AIU, pctAdministracion, pctUtilidad }`.
+- `reajuste`: número ≥ 0.
+- `tipoAceptacion`: `POR_ITEMS` \| `POR_GRUPOS` \| `TODOS` (#930430).
+- `adjuntos`: `{ nombre, tamaño, categoria: MEMORIA_AIU | MEMORIA_REAJUSTE | SOPORTE }`.
+
+---
+
+## 5. Reglas de cálculo
+
+| ID | Regla | Origen |
+|---|---|---|
+| C1 | **Precio referente unitario** = valor de la columna de la fuente elegida; `OTRO` ⇒ `valorOtro` | #908326 |
+| C2 | **Valor total ítem** = TRM × Precio referente unitario × Cantidad, redondeado a 2 decimales | #931463 |
+| C3 | **Costo directo** = Σ Valor total de todos los ítems | #1071439 |
+| C4 | **% participación (grilla)** = Valor total ítem / Costo directo | #930449 |
+| C5 | **Pareto**: solo ítems `SER`/`OBR` con valor total > 0. Base = Σ valor total de esos ítems. Ordenar desc. por valor total (empate: código asc.). Se marca cada ítem mientras el acumulado **antes** de sumarlo sea < 80 % (el ítem que cruza el umbral entra). `BIN` nunca es Pareto (celda vacía) | #908330, #984727, #1056723, #1084477 |
+| C6 | **A&U** por clave Grupo + Subgrupo + Clasificación: `Adm = CD_clave × %Adm`, `Util = CD_clave × %Util`, ambas sobre el **costo directo puro** (sin base inflada) | #930428, #1071439, #1094479 C4 |
+| C7 | **Valor total del proceso** = Costo directo + Σ Adm + Σ Util. El reajuste se reporta aparte como «Valor estimado de reajuste» | #1094479 C7 |
+| C8 | **% participación (documento)** = Valor total ítem / Valor total del proceso | #1094479 nota (b) |
+| C9 | Normalización de subgrupo: minúsculas, sin espacios extremos y espacios internos colapsados; se muestra el texto del primer ítem registrado | #1094478 |
+| C10 | Porcentajes de plantilla: `"18,63%"` ⇒ 0,1863; número ≤ 1 ⇒ fracción; número > 1 ⇒ ÷ 100 | #1036632, #1056727 (decisión del piloto) |
+
+Orden de la grilla: Grupo (alfabético, vacíos al final) → Subgrupo (alfabético) →
+% participación desc. (#1094478 C1). Pestañas del paso 2 en orden alfabético (#1035988).
+
+---
+
+## 6. Paso 1 — Listado artículos y cantidades
+
+### 6.1 Grilla (#930449, #1094478)
+
+Columnas: ☐ · Grupo o zona · Subgrupo · Código · Descripción · Tipo ítem · Unidad · Moneda ·
+TRM · Cantidad · APU homologado · APU genérico · Aplicativo bienes · Otras fuentes internas ·
+Fuente externa · Consulta mercado · Precio referente unitario · Valor total · % participación ·
+¿Es pareto? · Observaciones · Acciones.
+
+- No editables en grilla: Descripción, Unidad, Valor total, % participación (#930449 C2).
+- Ítems Pareto resaltados con color y filtro «Solo Pareto / No Pareto / Todos» (#908330 C2-C3).
+- Columna Acciones: Editar; para BIN etiqueta **«Tipo BIN — No aplica APU»** (#1084477).
+- Selección múltiple → botón «Eliminar seleccionados» visible solo con selección y
+  confirmación (#930449 C7).
+- Indicador «Presupuesto estimado» = Costo directo (#1101667 C2).
+- Recalculo inmediato sin recargar (#930449 C5, #908330 C5).
+
+### 6.2 Modal Agregar / Editar ítem (#908328, #1094478, #1058847, #1054587)
+
+- Buscar por código: si existe, autocompleta descripción, unidad y clasificación; si no existe,
+  muestra «El código no se encuentra registrado» y **limpia** los datos previos (#1058847).
+- Subgrupo sin Grupo ⇒ «Para asignar un subgrupo, primero seleccione el Grupo o zona.»
+- Si clasificación = BIN: no se muestran selector de APU ni campos APU (#1054587, #1084477);
+  «Aplicativo bienes» obligatorio (admite 0); si la fuente ≠ Aplicativo bienes,
+  Observaciones obligatorias como justificación.
+- SER/OBR: selector de APU entre los disponibles del artículo; el valor rellena
+  «APU homologado» o «APU genérico».
+- `OTRO` habilita «Otro valor» (#964332).
+- Duplicado Grupo + Código ⇒ error y no se guarda.
+- Al elegir fuente en el primer ítem del proceso se ofrece aplicarla a los demás (#908326).
+
+### 6.3 Plantilla de carga masiva (#908329, #941758, #1094478, #1036628, #1041899, #1042814, #1102012)
+
+Encabezados (lectura **por nombre de encabezado**, no por posición):
+
+`Código del ítem | Grupo o zona | Subgrupo | Cantidad | Moneda | TRM | Valor APU homologado |
+Valor APU genérico | Valor aplicativo de bienes | Valor otras fuentes internas |
+Valor fuente externa | Valor consulta al mercado | Precio referente unitario | Otro valor |
+Porcentaje administración | Porcentaje utilidad | Observaciones | ¿Es pareto?`
+
+- «Precio referente unitario» contiene el **nombre de la fuente** (lista desplegable en Excel);
+  «¿Es pareto?» solo se exporta (se ignora al cargar).
+- Plantilla vacía o con los datos actuales (exportación).
+- Una plantilla sin columna Subgrupo se acepta y deja el subgrupo vacío.
+
+Validaciones por fila (un error rechaza solo esa fila, #1067887 C5):
+
+| Regla | Mensaje |
+|---|---|
+| Código vacío / no numérico (tras quitar espacios) / fuera de 0–999 999 | `El código del ítem debe ser numérico entre 0 y 999999` |
+| Código inexistente en catálogo | `El artículo <código> no se encuentra en la base de datos` |
+| Cantidad vacía, 0 o negativa | `La cantidad debe ser mayor que cero` |
+| Grupo > 256 | `El grupo o zona supera 256 caracteres` |
+| Subgrupo sin grupo | `Para asignar un subgrupo, primero seleccione el Grupo o zona` |
+| Subgrupo > 100 | `El subgrupo supera 100 caracteres` |
+| Moneda ≠ 3 letras | `La moneda debe tener 3 caracteres` |
+| Valores negativos o no numéricos | `El campo <campo> debe ser un número mayor o igual a cero` |
+| Fuente no permitida | `El precio referente unitario debe ser una de las opciones permitidas` |
+| Fuente elegida sin valor válido en su columna | `La columna <columna> debe tener un valor para la fuente seleccionada` |
+| Duplicado Grupo+Código (en el archivo o con existentes) | `El ítem <código> ya existe en el grupo <grupo>` |
+| Grupo del archivo con filas con y sin subgrupo | `En el grupo <grupo> todos los ítems deben tener subgrupo o ninguno` |
+
+Comportamiento:
+
+- Sin límite de registros (bug 256 registros, #1042814).
+- Las filas válidas se **anexan** conservando el orden del archivo; no reemplazan grupos
+  existentes (#1097833, #908329 C4).
+- Modal **«Resumen del proceso de carga de ítems y cantidades»**: total procesados, válidos,
+  con errores de validación y detalle por **número de fila del Excel** con su mensaje (#1102012).
+- Los % Adm/Util de la plantilla se precargan en el paso 2 por clave (#1094479 C2).
+
+### 6.4 Continuar al paso 2 — validaciones (#1060517, #1084527, #1094478)
+
+Se ejecutan al pulsar **Continuar**; si alguna falla se muestra un modal con el detalle y no
+se avanza.
+
+1. **Subgrupo «todos o ninguno»**: «En los grupos [lista] todos los ítems deben tener subgrupo o
+   ninguno debe tenerlo. Revise los ítems: [códigos].»
+2. **BIN**: justificación en Observaciones si la fuente ≠ Aplicativo bienes.
+3. **Metodología** según proceso:
+
+| Tipo solicitud | Tracto sucesivo | Categoría aplica APU | Metodología |
+|---|---|---|---|
+| cualquiera | cualquiera | no | **A** |
+| Nueva necesidad | no | sí | **B** |
+| Nueva necesidad | sí | sí | **C** |
+| Renovación | cualquiera | sí | **D** |
+
+| Validación | Regla | Aplica a |
+|---|---|---|
+| A — Valor referencia | Todos los ítems con Precio referente unitario > 0 | todos |
+| B — Todos con APU | Cada ítem tiene ≥ 1 APU disponible en la BD | SER/OBR |
+| Selección APU | Ítem con APU disponibles pero ninguno seleccionado | SER/OBR (B, C; en D lo cubre «D — Valor APU») |
+| C — Pareto homologado | Ítem Pareto con APU seleccionado de tipo HOMOLOGADO | SER/OBR Pareto |
+| C — No Pareto con APU | Ítem no Pareto con algún APU disponible | SER/OBR no Pareto |
+| D — Valor APU | APU seleccionado | SER/OBR |
+| D — Histórico | «Otras fuentes internas» > 0 | SER/OBR |
+
+Mensajes con formato `✅ / ❌ <Código validación> — <título>: <detalle>` y lista
+`• <código> - Grupo <grupo>`.
+
+---
+
+## 7. Paso 2 — Administración y utilidad (#930428, #1094479, #1035988)
+
+- Una pestaña por Grupo o zona (orden alfabético); dentro, un bloque por Subgrupo +
+  Clasificación detectados en los ítems.
+- Cada bloque: «A todo costo» o «Administración y utilidad»; en AIU se ingresan % Adm y % Util.
+- Muestra costo directo, administración, utilidad y total del bloque (C6).
+- Si se vuelve al paso 1 y cambian los ítems, los bloques se recalculan; se conservan los
+  porcentajes de las claves que siguen existiendo.
+- Resumen: costo directo, A&U total, valor total del proceso (C7).
+
+## 8. Paso 3 — Valor de reajuste (#930426)
+
+- Campo numérico ≥ 0 con la alerta: «Si, durante la ejecución del contrato, tus ítems tendrán
+  reajuste de precio, ingresa el valor adicional proyectado de pago por reajustes.»
+- Si el valor es > 0, la memoria de cálculo del reajuste es obligatoria en el paso 5.
+
+## 9. Paso 4 — Tipo de aceptación (#930430)
+
+- Lista: «Aceptación por ítems», «Aceptación por grupos o zonas», «Aceptación de todos los
+  ítems». Obligatoria para finalizar.
+
+## 10. Paso 5 — Anexar documentos soporte (#998574, #930428 C5, #930426)
+
+- Texto guía: «Carga los documentos soporte necesarios: memorias de cálculo de APU, soporte del
+  aplicativo de bienes o cotizaciones de mercado. Puedes cargar archivos .zip. Asegúrate que el
+  peso del total de los archivos no supere 15MB».
+- Obligatorios: memoria de cálculo de A&U si hay algún bloque AIU con % > 0; memoria de
+  reajuste si reajuste > 0.
+- Previsualizar/descargar documento final (#908333) y **Guardar y enviar a revisión**.
+- En el piloto los archivos se guardan solo como metadatos (nombre, tamaño, categoría).
+
+## 11. Documento final (#1094479 C6-C7, #1101667)
+
+Libro `003-Ítems y cantidades (presupuestación) <CRW>.xlsx`:
+
+- Hoja **RESUMEN**: CRW, fecha, tipo de aceptación, valor costo directo, administración,
+  utilidad, valor total del proceso, valor estimado de reajuste.
+- Hoja **Ítems y cantidades**: columnas Grupo o Región · Subgrupo · Código · Descripción · Tipo ·
+  Unidad · Moneda · TRM · Cantidad · Valor unitario · Valor total · % Participación.
+  Orden: Grupo → Subgrupo → % participación desc. → código asc. Filas «Subtotal [Subgrupo]» y
+  «Subtotal [Grupo]»; Σ subtotales de grupo = costo directo. Cierra con «VALOR TOTAL DEL
+  PROCESO» y bloques «Costo directo / Administración / Utilidad [Grupo],[Subgrupo],[Clasif.]».
+- Hoja **Documentos Soporte**: lista de adjuntos.
+
+## 12. Requisitos no funcionales
+
+- Carga del paso 1 con ≥ 500 ítems en < 10 s sin bloquear la UI; Pareto calculado en
+  O(n log n) y memoizado (#1083998).
+- Encabezado «GenIA» en todos los pasos (#1097168).
+- Persistencia: al reingresar se muestra el listado guardado (#1101667).
+- Accesibilidad: controles con etiqueta, navegación por teclado en modales.
+
+## 13. Arquitectura del piloto
+
+```
+src/
+  domain/       Reglas puras (cálculos, Pareto, A&U, validaciones, plantilla)  ← probadas
+  data/         ProcesoRepository (interfaz) + LocalStorageRepository + catálogo semilla
+  infra/        Excel (ExcelJS): leer/escribir plantilla y documento final
+  state/        Reducer inmutable del módulo + contexto React
+  ui/           Componentes y pasos
+```
+
+Para migrar a Power Platform: implementar `ProcesoRepository` y `CatalogoRepository` con los
+servicios generados por `pac code add-data-source` (Dataverse o SQL) sin tocar `domain/` ni `ui/`.
+
+## 14. Preguntas abiertas para el PO
+
+1. ¿El reajuste suma al «Valor total del proceso» o solo se reporta? (piloto: solo se reporta).
+2. ¿El % participación de la grilla se calcula sobre costo directo o sobre valor total del
+   proceso? (piloto: costo directo; documento: valor total del proceso).
+3. Clasificación `OBR`: ¿existe como tipo de artículo o Obra se modela como SER?
+4. Mensaje literal de la validación D (las HU #1084527 ajustan la regla y no se recuperó el texto
+   completo).

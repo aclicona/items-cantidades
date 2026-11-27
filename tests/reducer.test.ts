@@ -1,0 +1,123 @@
+import { claveAiu } from '../src/domain/calculos';
+import { validarFinalizacion } from '../src/domain/validaciones';
+import { estadoInicial } from '../src/data/repositorio';
+import { esEditable, reducer } from '../src/state/reducer';
+import type { EstadoProceso } from '../src/domain/types';
+import { crearItem } from './fixtures';
+
+const FECHA = '2026-11-27T10:00:00.000Z';
+
+function conItems(): EstadoProceso {
+  const base = estadoInicial({ ...estadoInicial().datos, categoriaAplicaApu: false });
+  return reducer(base, { type: 'GUARDAR_ITEM', item: crearItem({ id: 'a', grupo: 'G' }) });
+}
+
+describe('reducer', () => {
+  test('GUARDAR_ITEM agrega y luego reemplaza sin mutar el estado previo', () => {
+    const s1 = conItems();
+    const s2 = reducer(s1, { type: 'GUARDAR_ITEM', item: { ...s1.items[0], cantidad: 9 } });
+    expect(s1.items[0].cantidad).toBe(1);
+    expect(s2.items).toHaveLength(1);
+    expect(s2.items[0].cantidad).toBe(9);
+  });
+
+  test('ELIMINAR_ITEMS retira ítems y poda la configuración A&U huérfana', () => {
+    const s1 = conItems();
+    const clave = claveAiu(s1.items[0]);
+    const s2 = reducer(s1, { type: 'CONFIGURAR_AIU', clave, config: { modalidad: 'AIU', pctAdministracion: 0.1, pctUtilidad: 0 } });
+    const s3 = reducer(s2, { type: 'ELIMINAR_ITEMS', ids: ['a'] });
+    expect(s3.items).toEqual([]);
+    expect(s3.aiu).toEqual({});
+  });
+
+  test('ANEXAR_ITEMS conserva el orden y precarga A&U sin pisar lo configurado', () => {
+    const s1 = conItems();
+    const clave = claveAiu(s1.items[0]);
+    const s2 = reducer(s1, { type: 'CONFIGURAR_AIU', clave, config: { modalidad: 'AIU', pctAdministracion: 0.3, pctUtilidad: 0.1 } });
+    const nuevos = [
+      crearItem({ id: 'b', grupo: 'G', pctAdministracion: 0.2, pctUtilidad: 0.05 }),
+      crearItem({ id: 'c', grupo: 'H', pctAdministracion: 0.15, pctUtilidad: 0.05 }),
+    ];
+    const s3 = reducer(s2, { type: 'ANEXAR_ITEMS', items: nuevos });
+    expect(s3.items.map((i) => i.id)).toEqual(['a', 'b', 'c']);
+    expect(s3.aiu[clave].pctAdministracion).toBe(0.3);
+    expect(s3.aiu[claveAiu(nuevos[1])].pctAdministracion).toBe(0.15);
+  });
+
+  test('APLICAR_FUENTE_TODOS no asigna fuentes APU a ítems BIN', () => {
+    const s1 = reducer(conItems(), {
+      type: 'GUARDAR_ITEM',
+      item: crearItem({ id: 'bin', clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES' }),
+    });
+    const s2 = reducer(s1, { type: 'APLICAR_FUENTE_TODOS', fuente: 'APU_GENERICO' });
+    expect(s2.items.find((i) => i.id === 'a')?.fuentePrecio).toBe('APU_GENERICO');
+    expect(s2.items.find((i) => i.id === 'bin')?.fuentePrecio).toBe('APLICATIVO_BIENES');
+  });
+
+  test('ciclo de estados: edición → revisión (solo lectura) → rechazo → edición → finalizado', () => {
+    const enRevision = reducer(conItems(), { type: 'ENVIAR_REVISION', fecha: FECHA });
+    expect(enRevision.estado).toBe('EN_REVISION');
+    expect(esEditable(enRevision.estado)).toBe(false);
+
+    // En revisión no se permite editar (#1075900)
+    const intento = reducer(enRevision, { type: 'GUARDAR_ITEM', item: crearItem({ id: 'z' }) });
+    expect(intento).toBe(enRevision);
+
+    // Rechazo sin comentario no aplica
+    expect(reducer(enRevision, { type: 'RECHAZAR', rol: 'Negociador', comentario: ' ', fecha: FECHA })).toBe(enRevision);
+
+    const rechazado = reducer(enRevision, { type: 'RECHAZAR', rol: 'Negociador', comentario: 'Ajustar', fecha: FECHA });
+    expect(rechazado.estado).toBe('RECHAZADO');
+    expect(esEditable(rechazado.estado)).toBe(true);
+
+    const reenviado = reducer(rechazado, { type: 'ENVIAR_REVISION', fecha: FECHA });
+    const finalizado = reducer(reenviado, { type: 'REVISAR', rol: 'Negociador', comentario: 'Aprobado', fecha: FECHA });
+    expect(finalizado.estado).toBe('FINALIZADO');
+    expect(finalizado.historial.map((h) => h.decision)).toEqual(['ENVIADO', 'RECHAZADO', 'ENVIADO', 'REVISADO']);
+    expect(reducer(finalizado, { type: 'REVISAR', rol: 'x', comentario: '', fecha: FECHA })).toBe(finalizado);
+  });
+
+  test('pasos 3-5: reajuste no negativo, aceptación y adjuntos', () => {
+    let s = conItems();
+    s = reducer(s, { type: 'FIJAR_REAJUSTE', valor: -5 });
+    expect(s.reajuste).toBe(0);
+    s = reducer(s, { type: 'FIJAR_ACEPTACION', tipo: 'POR_GRUPOS' });
+    s = reducer(s, { type: 'AGREGAR_ADJUNTO', adjunto: { id: 'f1', nombre: 'm.pdf', tamano: 10, categoria: 'SOPORTE' } });
+    expect(s.adjuntos).toHaveLength(1);
+    s = reducer(s, { type: 'QUITAR_ADJUNTO', id: 'f1' });
+    expect(s.adjuntos).toHaveLength(0);
+    s = reducer(s, { type: 'ACTUALIZAR_DATOS', datos: { crw: 'CRW1' } });
+    expect(s.datos.crw).toBe('CRW1');
+    expect(reducer(s, { type: 'CARGAR', estado: conItems() }).datos.crw).toBe('CRW000123');
+  });
+});
+
+describe('validarFinalizacion (§10)', () => {
+  const sinApus = () => [];
+
+  test('exige aceptación, memoria de A&U, memoria de reajuste y límite de 15MB', () => {
+    let s = conItems();
+    const clave = claveAiu(s.items[0]);
+    s = reducer(s, { type: 'CONFIGURAR_AIU', clave, config: { modalidad: 'AIU', pctAdministracion: 0.1, pctUtilidad: 0.05 } });
+    s = reducer(s, { type: 'FIJAR_REAJUSTE', valor: 1000 });
+    s = reducer(s, { type: 'AGREGAR_ADJUNTO', adjunto: { id: 'f', nombre: 'grande.zip', tamano: 16 * 1024 * 1024, categoria: 'SOPORTE' } });
+
+    expect(validarFinalizacion(s, sinApus)).toEqual([
+      'Seleccione el tipo de aceptación (paso 4)',
+      'Cargue la memoria de cálculo de Administración y utilidad',
+      'Cargue la memoria de cálculo del reajuste',
+      'El peso total de los archivos supera 15MB',
+    ]);
+  });
+
+  test('sin pendientes cuando todo está completo', () => {
+    let s = conItems();
+    s = reducer(s, { type: 'FIJAR_ACEPTACION', tipo: 'TODOS' });
+    expect(validarFinalizacion(s, sinApus)).toEqual([]);
+  });
+
+  test('reporta validaciones pendientes del paso 1', () => {
+    const vacio = estadoInicial();
+    expect(validarFinalizacion(vacio, sinApus)).toContain('El paso 1 tiene validaciones pendientes');
+  });
+});
