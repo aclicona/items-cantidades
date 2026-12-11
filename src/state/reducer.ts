@@ -1,5 +1,5 @@
 /** Transiciones inmutables del módulo. Ver docs/SPEC.md §2. */
-import { claveAiu, precioReferenteUnitario } from '../domain/calculos';
+import { CONFIG_AIU_DEFECTO, claveAiu } from '../domain/calculos';
 import { extraerAiuDeItems } from '../domain/plantilla';
 import type {
   Adjunto,
@@ -7,8 +7,8 @@ import type {
   DatosProceso,
   EstadoModulo,
   EstadoProceso,
-  FuentePrecio,
   Item,
+  RegistroDocumentoApu,
   TipoAceptacion,
 } from '../domain/types';
 
@@ -18,10 +18,11 @@ export type Accion =
   | { type: 'GUARDAR_ITEM'; item: Item }
   | { type: 'ELIMINAR_ITEMS'; ids: readonly string[] }
   | { type: 'ANEXAR_ITEMS'; items: readonly Item[] }
-  | { type: 'APLICAR_FUENTE_TODOS'; fuente: FuentePrecio }
   | { type: 'ASIGNAR_TRM'; trm: Readonly<Record<string, number>>; aplicarATodos: boolean }
   | { type: 'CONFIGURAR_AIU'; clave: string; config: ConfigAiu }
   | { type: 'FIJAR_AIU_HABILITADO'; valor: boolean }
+  | { type: 'FIJAR_AIU_GRUPO'; grupo: string; habilitado: boolean }
+  | { type: 'REGISTRAR_DOCUMENTO_APU'; documento: RegistroDocumentoApu | null }
   | { type: 'FIJAR_REAJUSTE'; valor: number }
   | { type: 'FIJAR_ACEPTACION'; tipo: TipoAceptacion }
   | { type: 'AGREGAR_ADJUNTO'; adjunto: Adjunto }
@@ -34,20 +35,23 @@ const EDITABLES: readonly EstadoModulo[] = ['EN_EDICION', 'RECHAZADO'];
 
 export const esEditable = (estado: EstadoModulo): boolean => EDITABLES.includes(estado);
 
-const FUENTES_APU: readonly FuentePrecio[] = ['APU_HOMOLOGADO', 'APU_GENERICO'];
-
-/** «Aplicar a todos» solo asigna la fuente donde produce un precio válido para el tipo de ítem. */
-function fuenteAplicable(item: Item, fuente: FuentePrecio): boolean {
-  const esBin = item.clasificacion === 'BIN';
-  if (esBin && FUENTES_APU.includes(fuente)) return false;
-  if (!esBin && fuente === 'APLICATIVO_BIENES') return false;
-  const precio = precioReferenteUnitario({ ...item, fuentePrecio: fuente });
-  if (precio === null) return false;
-  return esBin && fuente === 'APLICATIVO_BIENES' ? precio >= 0 : precio > 0;
-}
-
 function soloEditable(estado: EstadoProceso, siguiente: () => EstadoProceso): EstadoProceso {
   return esEditable(estado.estado) ? siguiente() : estado;
+}
+
+/**
+ * Marca los bloques de los grupos indicados como AIU (conservando sus porcentajes) o, al
+ * deshabilitarlos, los deja a todo costo y sin porcentajes. `grupos = null` aplica a todos.
+ */
+function fijarAiuGrupos(estado: EstadoProceso, grupos: ReadonlySet<string> | null, habilitado: boolean): EstadoProceso['aiu'] {
+  const claves = new Set(estado.items.filter((i) => grupos === null || grupos.has(i.grupo.trim())).map(claveAiu));
+  const cambios = Object.fromEntries(
+    [...claves].map((clave): [string, ConfigAiu] => [
+      clave,
+      habilitado ? { ...(estado.aiu[clave] ?? CONFIG_AIU_DEFECTO), modalidad: 'AIU' } : CONFIG_AIU_DEFECTO,
+    ]),
+  );
+  return { ...estado.aiu, ...cambios };
 }
 
 /** Conserva solo la configuración A&U de claves que siguen existiendo. */
@@ -89,12 +93,6 @@ export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
         aiuHabilitado: estado.aiuHabilitado || Object.keys(extraerAiuDeItems(accion.items)).length > 0,
       }));
 
-    case 'APLICAR_FUENTE_TODOS':
-      return soloEditable(estado, () => ({
-        ...estado,
-        items: estado.items.map((i) => (fuenteAplicable(i, accion.fuente) ? { ...i, fuentePrecio: accion.fuente } : i)),
-      }));
-
     case 'ASIGNAR_TRM':
       return soloEditable(estado, () => {
         const validas = Object.fromEntries(Object.entries(accion.trm).filter(([, v]) => Number.isFinite(v) && v > 0));
@@ -108,12 +106,23 @@ export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
       });
 
     case 'FIJAR_AIU_HABILITADO':
+      // «Sí» marca todos los grupos con A&U (luego se desmarcan los que no aplican).
       // «No» / «Cancelar administración y utilidad» descarta los porcentajes y la memoria de cálculo.
       return soloEditable(estado, () =>
         accion.valor
-          ? { ...estado, aiuHabilitado: true }
+          ? { ...estado, aiuHabilitado: true, aiu: fijarAiuGrupos(estado, null, true) }
           : { ...estado, aiuHabilitado: false, aiu: {}, adjuntos: estado.adjuntos.filter((a) => a.categoria !== 'MEMORIA_AIU') },
       );
+
+    case 'FIJAR_AIU_GRUPO':
+      return soloEditable(estado, () => ({
+        ...estado,
+        aiuHabilitado: estado.aiuHabilitado || accion.habilitado,
+        aiu: fijarAiuGrupos(estado, new Set([accion.grupo.trim()]), accion.habilitado),
+      }));
+
+    case 'REGISTRAR_DOCUMENTO_APU':
+      return soloEditable(estado, () => ({ ...estado, documentoApu: accion.documento }));
 
     case 'CONFIGURAR_AIU':
       return soloEditable(estado, () => ({ ...estado, aiu: { ...estado.aiu, [accion.clave]: accion.config } }));

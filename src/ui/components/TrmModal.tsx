@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { MAX_DECIMALES, tieneMasDecimales } from '../../domain/validaciones';
 import { useProceso } from '../../state/ProcesoContext';
 import { leerNumero } from '../format';
 import { Modal } from './Modal';
@@ -21,12 +22,14 @@ export function TrmModal({ abierto, onCerrar, onGuardado }: Props) {
   );
   const [valores, setValores] = useState<Record<string, string>>({});
   const [particular, setParticular] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!abierto) return;
     const previos = estado.trmPorMoneda ?? {};
     setValores(Object.fromEntries(monedas.map((m) => [m, previos[m] ? String(previos[m]) : ''])));
     setParticular(false);
+    setError(null);
   }, [abierto, monedas, estado.trmPorMoneda]);
 
   const guardar = () => {
@@ -35,6 +38,11 @@ export function TrmModal({ abierto, onCerrar, onGuardado }: Props) {
         .map(([m, v]) => [m, leerNumero(v) ?? 0] as const)
         .filter(([, v]) => v > 0),
     );
+    const conDecimalesDeMas = Object.entries(trm).find(([, v]) => tieneMasDecimales(v, MAX_DECIMALES));
+    if (conDecimalesDeMas) {
+      setError(`La TRM de ${conDecimalesDeMas[0]} admite máximo ${MAX_DECIMALES} decimales`);
+      return;
+    }
     dispatch({ type: 'ASIGNAR_TRM', trm, aplicarATodos: !particular });
     onGuardado();
   };
@@ -56,6 +64,11 @@ export function TrmModal({ abierto, onCerrar, onGuardado }: Props) {
       }
     >
       <p className="texto-centrado ayuda">Puedes asignar el valor global de la TRM para las monedas extranjeras identificadas en la lista de ítems.</p>
+      {error && (
+        <p className="alerta alerta--error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="form-grid form-grid--2">
         {monedas.map((m) => (
           <label key={m} className="campo">

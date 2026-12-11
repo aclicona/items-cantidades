@@ -14,6 +14,7 @@ import { Paso3Reajuste } from './steps/Paso3Reajuste';
 import { Paso4Aceptacion } from './steps/Paso4Aceptacion';
 import { Paso5Documentos } from './steps/Paso5Documentos';
 import { Previsualizacion } from './steps/Previsualizacion';
+import { useCompactarAlDesplazar } from './useCompactarAlDesplazar';
 
 const nombreDocumento = (crw: string) => `003-Ítems y cantidades (presupuestación) ${crw}.xlsx`;
 const RETARDO_AYUDA_MS = 350;
@@ -46,6 +47,7 @@ function Pantalla() {
   const [panelVisible, setPanelVisible] = useState(true);
   const [previsualizando, setPrevisualizando] = useState(false);
   const [notificacionApu, setNotificacionApu] = useState(true);
+  const compacta = useCompactarAlDesplazar();
   // En solo lectura se navega libremente; en edición se avanza con «Continuar».
   const navegacionLibre = !editable;
   const documento = nombreDocumento(estado.datos.crw);
@@ -68,6 +70,10 @@ function Pantalla() {
   }, [idGuia, editable, previsualizando, notificacionVisible, guardado, almacenGuias]);
   // Al cambiar de paso se cierra la guía del paso anterior (sin marcarla como vista).
   useEffect(() => setGuiaAbierta(null), [idGuia]);
+  // Con el encabezado y la tarjeta de estado fijos, cada paso debe abrir desde su inicio.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [paso, previsualizando]);
   const cerrarGuia = useCallback(() => {
     setGuiaAbierta((actual) => {
       if (actual) marcarGuiaVista(almacenGuias, actual);
@@ -112,7 +118,7 @@ function Pantalla() {
   if (guardado === 'cargando') return <p className="cargando">Cargando módulo…</p>;
 
   return (
-    <div className="app">
+    <div className={compacta ? 'app app--compacta' : 'app'}>
       <Encabezado puedeVolver={previsualizando || paso > 0} onVolver={volver} onMenu={() => setPanelVisible((v) => !v)} />
       {error && (
         <p className="alerta alerta--error alerta--global" role="alert">

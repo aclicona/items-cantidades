@@ -166,7 +166,14 @@ Fuente externa · Consulta mercado · Precio referente unitario · Valor total �
   «APU homologado» o «APU genérico».
 - `OTRO` habilita «Otro valor» (#964332).
 - Duplicado Grupo + Código ⇒ error y no se guarda.
-- Al elegir fuente en el primer ítem del proceso se ofrece aplicarla a los demás (#908326).
+- **Observaciones obligatorias** en todo ítem agregado o editado en el modal (en BIN con fuente ≠
+  Aplicativo de bienes prevalece el mensaje de justificación). La carga masiva no lo exige.
+- Con metodología B, C o D, un SER/OBR con APU disponibles exige seleccionar uno: «Seleccione el APU
+  del ítem: la metodología tipo X exige APU…».
+- TRM y valores de referencia admiten **máximo 2 decimales** (también en la carga masiva y en «Asignar TRM»).
+- «Guardar» siempre está habilitado: al pulsarlo muestra el resumen de errores arriba, marca cada
+  campo inválido y lleva el foco al primero. Los campos obligatorios se marcan con `*`.
+- Se retiró el modal «Aplicar a todos los ítems» que se ofrecía al guardar (#908326): no se usa.
 
 ### 6.3 Plantilla de carga masiva (#908329, #941758, #1094478, #1036628, #1041899, #1042814, #1102012)
 
@@ -196,6 +203,7 @@ Validaciones por fila (un error rechaza solo esa fila, #1067887 C5):
 | Valores negativos o no numéricos | `El campo <campo> debe ser un número mayor o igual a cero` |
 | Fuente no permitida | `El precio referente unitario debe ser una de las opciones permitidas` |
 | Fuente elegida sin valor válido en su columna | `La columna <columna> debe tener un valor para la fuente seleccionada` |
+| TRM o valor con más de 2 decimales | `La TRM admite máximo 2 decimales` / `El campo <campo> admite máximo 2 decimales` |
 | Duplicado Grupo+Código (en el archivo o con existentes) | `El ítem <código> ya existe en el grupo <grupo>` |
 | Grupo del archivo con filas con y sin subgrupo | `En el grupo <grupo> todos los ítems deben tener subgrupo o ninguno` |
 
@@ -204,14 +212,20 @@ Comportamiento:
 - Sin límite de registros (bug 256 registros, #1042814).
 - Las filas válidas se **anexan** conservando el orden del archivo; no reemplazan grupos
   existentes (#1097833, #908329 C4).
-- Modal **«Resumen del proceso de carga de ítems y cantidades»**: total procesados, válidos,
-  con errores de validación y detalle por **número de fila del Excel** con su mensaje (#1102012).
+- Botón **«Carga masiva»** abre un modal guiado en tres pasos: (1) descargar la plantilla vacía o
+  con los ítems actuales, (2) reglas para diligenciarla, (3) arrastrar o seleccionar el `.xlsx`
+  (máx. 10 MB) con vista del archivo elegido antes de procesar.
+- Resultado en el mismo modal (#1102012): veredicto (exitosa / parcial / sin ítems cargados), indicadores
+  de registros analizados, cargados, con errores de validación y códigos GIP no encontrados, tabla
+  de errores por **número de fila del Excel** filtrable (Todos / Validación / GIP) y descarga del
+  reporte de errores en Excel. Archivos de prueba en `pruebas/carga-masiva/`.
 - Los % Adm/Util de la plantilla se precargan en el paso 2 por clave (#1094479 C2).
 
 ### 6.4 Continuar al paso 2 — validaciones (#1060517, #1084527, #1094478)
 
-Se ejecutan al pulsar **Continuar**; si alguna falla se muestra un modal con el detalle y no
-se avanza.
+Se ejecutan al pulsar **Continuar** y siempre se muestra el modal de validaciones: si alguna falla,
+indica qué corregir y no se avanza; si todas pasan, confirma «El listado cumple todas las
+validaciones» y avanza solo con **«Continuar al paso 2»** («Revisar listado» se queda en el paso 1).
 
 1. **Subgrupo «todos o ninguno»**: «En los grupos [lista] todos los ítems deben tener subgrupo o
    ninguno debe tenerlo. Revise los ítems: [códigos].»
@@ -242,9 +256,15 @@ Mensajes con formato `✅ / ❌ <Código validación> — <título>: <detalle>` 
 
 ## 7. Paso 2 — Administración y utilidad (#930428, #1094479, #1035988)
 
-- Una pestaña por Grupo o zona (orden alfabético); dentro, un bloque por Subgrupo +
-  Clasificación detectados en los ítems.
-- Cada bloque: «A todo costo» o «Administración y utilidad»; en AIU se ingresan % Adm y % Util.
+- Pregunta global «¿Los ítems tienen administración y utilidad?». «Sí» marca todos los grupos con
+  A&U; «No» deja todo el proceso a todo costo.
+- Una pestaña por Grupo o zona (orden alfabético) con la marca «A&U» o «Todo costo» y el conteo
+  «Grupos con A&U: n de m». **Cada grupo decide** con «¿Este grupo tiene administración y
+  utilidad? Sí / No»: hay procesos con grupos con A&U y grupos a todo costo.
+- En un grupo con «Sí», un bloque por Subgrupo + Clasificación con % Adm y % Util; en uno con «No»,
+  sus bloques quedan a todo costo. Marcar «No» en un grupo con porcentajes pide confirmación.
+- Para continuar: al menos un grupo con A&U (si la respuesta global es «Sí»), porcentajes en cada
+  grupo marcado y memoria de cálculo si hay porcentajes.
 - Muestra costo directo, administración, utilidad y total del bloque (C6).
 - Si se vuelve al paso 1 y cambian los ítems, los bloques se recalculan; se conservan los
   porcentajes de las claves que siguen existiendo.
@@ -269,6 +289,9 @@ Mensajes con formato `✅ / ❌ <Código validación> — <título>: <detalle>` 
 - Obligatorios: memoria de cálculo de A&U si hay algún bloque AIU con % > 0; memoria de
   reajuste si reajuste > 0.
 - Previsualizar/descargar documento final (#908333) y **Guardar y enviar a revisión**.
+- Al entrar al paso, GenIA **genera automáticamente el PDF de APU** (§16) si hay ítems con APU
+  seleccionado, lo lista junto al Excel con su descarga y avisa con un mensaje. Se regenera solo si
+  cambiaron los ítems o los APU desde la última generación. Se retiró el botón «PDF APU» del paso 1.
 - En el piloto los archivos se guardan solo como metadatos (nombre, tamaño, categoría).
 
 ## 11. Documento final (#1094479 C6-C7, #1101667)
@@ -282,9 +305,13 @@ Libro `003-Ítems y cantidades (presupuestación) <CRW>.xlsx`:
   Orden: Grupo → Subgrupo → % participación desc. → código asc. Filas «Subtotal [Subgrupo]» y
   «Subtotal [Grupo]»; Σ subtotales de grupo = costo directo. Cierra con «VALOR TOTAL DEL
   PROCESO» y bloques «Costo directo / Administración / Utilidad [Grupo],[Subgrupo],[Clasif.]».
-- Hoja **Documentos Soporte**: lista de adjuntos.
+- Hoja **Documentos Soporte**: lista de adjuntos, incluido el PDF de APU generado.
 
 ## 12. Requisitos no funcionales
+
+- El encabezado principal y la tarjeta «Estado del documento» (barra de estado + pasos) quedan
+  fijos arriba al desplazarse; tras ~100 px se compactan y vuelven a su tamaño cerca del inicio. En
+  pantallas de menos de 640 px de alto la tarjeta deja de ser fija.
 
 - Carga del paso 1 con ≥ 500 ítems en < 10 s sin bloquear la UI; Pareto calculado en
   O(n log n) y memoizado (#1083998).
@@ -330,7 +357,7 @@ de la plantilla real `items_y_cantidades0021.xlsx` y del documento real `003-Ít
 | Prioridad APU | Si el ítem tiene APU homologados disponibles, no se permite seleccionar un APU genérico |
 | SER/OBR | No registran valor en «Aplicativo de bienes» ni lo usan como fuente |
 | Validaciones | Modal con pestañas «Validaciones de presupuesto» (A, Subgrupo, B/C/D, Selección APU) y «Validaciones de ítems» (BIN con Aplicativo de bienes ≥ 0, justificación BIN) |
-| Paso 2 | Pregunta «¿Los ítems tienen administración y utilidad?»; con «Sí», porcentajes por Grupo + Subgrupo + Clasificación y carga de la memoria de cálculo en el mismo paso; «Cancelar administración y utilidad» descarta porcentajes y memoria |
+| Paso 2 | Pregunta «¿Los ítems tienen administración y utilidad?»; con «Sí», cada grupo indica si tiene A&U (§7), porcentajes por Grupo + Subgrupo + Clasificación y carga de la memoria de cálculo en el mismo paso; «Cancelar administración y utilidad» descarta porcentajes y memoria |
 | Paso 3 | La memoria de cálculo del reajuste se carga en el paso 3 cuando el valor es > 0 |
 | Paso 4 | Tres tarjetas seleccionables |
 | Paso 5 | Carga de soportes, «Previsualizar» (pestañas Resumen / Ítems y cantidades / Documentos soporte) y «Guardar y finalizar» |
@@ -342,3 +369,22 @@ Mejoras de UX del piloto frente a la app actual: mensajes de error explícitos e
 pestañas de la previsualización arriba, filtro «Solo Pareto» y orden por % de participación en la grilla, columna Acciones fija
 con insignia de estado del APU, selección de todos los ítems visibles, desplazamiento horizontal nativo de la grilla y apertura del
 modal de validaciones en la pestaña con incumplimientos.
+
+---
+
+## 16. PDF de APU (`003-APU Ítems y cantidades <CRW>.pdf`)
+
+Se genera en el navegador (jsPDF) al llegar al paso 5; en el estado solo se guardan fecha, firma de
+los datos y número de APU, y el archivo se reconstruye al descargarlo. Estructura (A4):
+
+1. **Portada**: «ANÁLISIS DE PRECIOS UNITARIOS (APU)», CRW, objeto, requeridor, fecha de
+   generación, metodología, número de APU incluidos y valor total.
+2. **Índice de APU seleccionados**: N°, código, ítem, unidad, grupo/subgrupo, cantidad, tipo de APU,
+   código GIP, valor unitario y marca Pareto; en el orden del documento final.
+3. **Notas**: SER con APU disponible sin seleccionar (no incluidos) y número de ítems BIN (no aplica).
+4. **Fichas** (una por APU): datos del ítem, tipo, planta y fecha del APU; tabla de insumos por
+   capítulo con costo directo unitario y valor total (cantidad × valor unitario).
+
+Cabecera «GenIA | epm» con el CRW y pie «Página x de y». En el piloto el desglose por capítulos es
+simulado: Materiales 45 %, Mano de obra 30 %, Equipo y herramienta 15 %, Transporte 10 % del valor
+del APU.

@@ -35,7 +35,15 @@ npm run coverage
 ```
 
 Las pruebas cubren `src/domain`, `src/data` y `src/state` (reglas de negocio, plantilla, documento,
-reducer y repositorio) con umbral del 80 %. La UI se verificó con una prueba E2E de Playwright del
+reducer y repositorio) con umbral del 80 %. La carpeta [`pruebas/`](pruebas/README.md) trae 5
+escenarios para «Agregar ítem» y 7 archivos de carga masiva con su resultado esperado; una prueba
+automática los carga y verifica. Para regenerarlos:
+
+```bash
+npm run pruebas:generar
+```
+
+ La UI se verificó con una prueba E2E de Playwright del
 flujo completo (carga de ejemplo → carga masiva con errores → validaciones → A&U → reajuste →
 aceptación → adjuntos → documento → revisión → persistencia).
 
@@ -43,11 +51,11 @@ aceptación → adjuntos → documento → revisión → persistencia).
 
 | Paso | Funcionalidad |
 |---|---|
-| 1. Listado artículos y cantidades | Grilla, Agregar/Editar ítem, eliminación múltiple, Pareto 80 % (sin BIN), plantilla vacía/con datos, carga masiva con resumen por número de fila, validaciones A/B/C/D al continuar |
-| 2. Administración y utilidad | Pestañas por grupo, bloques Grupo + Subgrupo + Clasificación, a todo costo o A&U sobre costo directo puro |
+| 1. Listado artículos y cantidades | Grilla, Agregar/Editar ítem con validación por campo, eliminación múltiple, Pareto 80 % (sin BIN), carga masiva guiada (plantilla, arrastrar archivo, resultado por fila y reporte de errores), validaciones A/B/C/D al continuar con confirmación |
+| 2. Administración y utilidad | Pestañas por grupo, A&U activable por grupo, bloques Grupo + Subgrupo + Clasificación, a todo costo o A&U sobre costo directo puro |
 | 3. Valor de reajuste | Valor proyectado; exige memoria de cálculo si es > 0 |
 | 4. Tipo de aceptación | Por ítems, por grupos o zonas, todos los ítems |
-| 5. Documentos soporte | Adjuntos (solo metadatos, límite 15 MB), documento final `.xlsx`, envío a revisión, Revisado/Rechazar |
+| 5. Documentos soporte | Adjuntos (solo metadatos, límite 15 MB), documento final `.xlsx`, PDF de APU generado automáticamente al entrar al paso, envío a revisión, Revisado/Rechazar |
 
 El panel lateral permite cambiar **tipo de solicitud**, **tracto sucesivo** y **categoría aplica APU**
 para probar cada metodología. El selector **Rol** del encabezado alterna Requeridor / Negociador.
@@ -58,10 +66,11 @@ para probar cada metodología. El selector **Rol** del encabezado alterna Requer
 src/
   domain/   Reglas puras: cálculos, Pareto, A&U, validaciones, plantilla, documento
   data/     Repositorios (interfaces + localStorage) y catálogo semilla
-  infra/    Excel con ExcelJS (se carga bajo demanda)
+  infra/    Excel con ExcelJS y PDF de APU con jsPDF (se cargan bajo demanda)
   state/    Reducer inmutable + contexto React con guardado automático
   ui/       Componentes y pasos
 tests/      Pruebas Vitest
+pruebas/    Escenarios manuales y archivos de carga masiva para la simulación
 ```
 
 ## Camino a Power Platform (cuando Code Apps esté habilitado)

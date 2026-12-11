@@ -1,4 +1,4 @@
-import { Download, FileSpreadsheet, FolderUp, Paperclip, Trash2 } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, FolderUp, Paperclip, Trash2 } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 
 const EXTENSIONES = '.pdf,.xlsx,.xls,.docx,.zip,.png,.jpg';
@@ -59,18 +59,18 @@ export interface ArchivoListado {
   readonly id: string;
   readonly nombre: string;
   readonly detalle?: string;
-  readonly generado?: boolean;
+  /** Documento generado por GenIA (no se puede eliminar; se descarga con `onDescargar`). */
+  readonly generado?: { readonly formato: 'excel' | 'pdf'; readonly onDescargar: () => void };
 }
 
 interface ListaProps {
   readonly archivos: readonly ArchivoListado[];
   readonly editable: boolean;
   readonly onQuitar: (id: string) => void;
-  readonly onDescargarGenerado?: () => void;
 }
 
-/** «Archivos cargados»: lista con descargar y eliminar. */
-export function ArchivosCargados({ archivos, editable, onQuitar, onDescargarGenerado }: ListaProps) {
+/** «Archivos cargados»: lista con descargar (generados) y eliminar (cargados por el usuario). */
+export function ArchivosCargados({ archivos, editable, onQuitar }: ListaProps) {
   return (
     <section className="archivos" aria-label="Archivos cargados">
       <h3 className="archivos__titulo">Archivos cargados</h3>
@@ -78,13 +78,15 @@ export function ArchivosCargados({ archivos, editable, onQuitar, onDescargarGene
       <ul className="archivos__lista">
         {archivos.map((a) => (
           <li key={a.id}>
-            {a.generado ? <FileSpreadsheet size={20} aria-hidden="true" /> : <Paperclip size={18} aria-hidden="true" />}
+            {a.generado?.formato === 'excel' && <FileSpreadsheet size={20} aria-hidden="true" />}
+            {a.generado?.formato === 'pdf' && <FileText size={20} aria-hidden="true" />}
+            {!a.generado && <Paperclip size={18} aria-hidden="true" />}
             <span className="archivos__nombre">
               {a.nombre}
               {a.detalle && <small>{a.detalle}</small>}
             </span>
-            {a.generado && onDescargarGenerado && (
-              <button type="button" className="boton-icono" aria-label={`Descargar ${a.nombre}`} onClick={onDescargarGenerado}>
+            {a.generado && (
+              <button type="button" className="boton-icono" aria-label={`Descargar ${a.nombre}`} onClick={a.generado.onDescargar}>
                 <Download size={22} />
               </button>
             )}

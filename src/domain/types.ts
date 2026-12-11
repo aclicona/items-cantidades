@@ -125,6 +125,15 @@ export interface EstadoProceso {
   readonly trmPorMoneda?: Readonly<Record<string, number>>;
   /** Respuesta a «¿Los ítems tienen administración y utilidad?» (paso 2). */
   readonly aiuHabilitado?: boolean;
+  /** PDF de APU generado automáticamente al llegar al paso 5 (solo metadatos; el archivo se arma al descargarlo). */
+  readonly documentoApu?: RegistroDocumentoApu | null;
+}
+
+export interface RegistroDocumentoApu {
+  readonly generadoEn: string;
+  /** Huella de los datos que alimentan el PDF: si cambia, se regenera al volver al paso 5. */
+  readonly firma: string;
+  readonly totalApu: number;
 }
 
 export const ETIQUETA_ACEPTACION: Readonly<Record<TipoAceptacion, string>> = {

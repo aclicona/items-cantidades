@@ -30,7 +30,7 @@ export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
     {
       objetivo: 'carga-masiva',
       titulo: 'O cárguelos de forma masiva',
-      texto: 'Descargue la plantilla, diligénciela y cárguela. Los ítems se anexan en el orden del archivo y el resumen indica cada error con su número de fila.',
+      texto: '«Carga masiva» lo guía en tres pasos: descargar la plantilla, diligenciarla y arrastrarla. El resultado muestra cuántos ítems se cargaron y cada error con su fila; puede descargar el reporte de errores.',
     },
     {
       objetivo: 'grilla',
@@ -45,19 +45,29 @@ export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
     {
       objetivo: 'continuar',
       titulo: 'Valide y continúe',
-      texto: 'Al continuar se ejecutan las validaciones de presupuesto e ítems. Si algo no se cumple, verá qué ítems corregir.',
+      texto: 'Al continuar se ejecutan las validaciones de presupuesto e ítems. Si todo se cumple, confirme para pasar al paso 2; si no, verá qué ítems corregir.',
     },
   ],
   'paso-2': [
     {
       objetivo: 'pregunta-aiu',
       titulo: '¿Administración y utilidad?',
-      texto: 'Responda «Sí» si los ítems tienen costos indirectos. Con «No», el valor del proceso es el costo directo.',
+      texto: 'Responda «Sí» si al menos un grupo tiene costos indirectos. Con «No», todo el proceso se presupuesta a todo costo.',
+    },
+    {
+      objetivo: 'grupos-aiu',
+      titulo: 'Un grupo a la vez',
+      texto: 'Cada pestaña es un grupo del listado e indica si tiene «A&U» o va a «Todo costo».',
+    },
+    {
+      objetivo: 'interruptor-grupo',
+      titulo: 'A&U por grupo',
+      texto: 'Marque «Sí» o «No» para el grupo: así unos grupos llevan administración y utilidad y otros no.',
     },
     {
       objetivo: 'tabla-aiu',
       titulo: 'Porcentajes por bloque',
-      texto: 'Ingrese % de administración y % de utilidad para cada grupo, subgrupo y clasificación. Se aplican sobre el costo directo del bloque.',
+      texto: 'En los grupos con «Sí», ingrese % de administración y % de utilidad por subgrupo y clasificación. Se aplican sobre el costo directo del bloque.',
     },
     {
       objetivo: 'memoria',
@@ -96,7 +106,7 @@ export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
     {
       objetivo: 'archivos',
       titulo: 'Archivos del proceso',
-      texto: 'Aquí están el documento que genera GenIA (descárguelo con la flecha) y todos los archivos cargados en los pasos.',
+      texto: 'Aquí están los documentos que genera GenIA (el Excel y, si hay APU seleccionados, el PDF de APU creado automáticamente al llegar a este paso) y todos los archivos cargados en los pasos.',
     },
     { objetivo: 'previsualizar', titulo: 'Previsualizar', texto: 'Revise el documento final sin descargarlo: resumen, ítems y documentos soporte.' },
     {

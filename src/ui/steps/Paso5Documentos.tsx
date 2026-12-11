@@ -1,7 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { construirDocumentoApu, firmaDocumentoApu, nombreDocumentoApu } from '../../domain/documentoApu';
 import type { CategoriaAdjunto } from '../../domain/types';
 import { MAX_ADJUNTOS_BYTES, validarFinalizacion } from '../../domain/validaciones';
 import { useProceso } from '../../state/ProcesoContext';
+import { Nota } from '../components/Avisos';
+import { USUARIO_PILOTO } from '../components/Marco';
 import { useToasts } from '../components/Toasts';
 import { ArchivosCargados, ZonaCarga, type ArchivoListado } from '../components/ZonaCarga';
 import { useAdjuntar } from '../useAdjuntar';
@@ -28,9 +31,46 @@ export function Paso5Documentos({ nombreDocumento, onPrevisualizar, onDescargarD
   const pendientes = useMemo(() => validarFinalizacion(estado, apusDe), [estado, apusDe]);
   const peso = estado.adjuntos.reduce((s, a) => s + a.tamano, 0);
   const ahora = () => new Date().toISOString();
+  const pdfApu = estado.documentoApu ?? null;
+
+  // PDF de APU: se genera automáticamente al llegar al paso 5 y se regenera si cambiaron los APU o los ítems con APU.
+  const revisado = useRef(false);
+  useEffect(() => {
+    if (!editable || revisado.current) return;
+    revisado.current = true;
+    const total = construirDocumentoApu(estado, apusDe).secciones.length;
+    if (total === 0) {
+      if (estado.documentoApu) dispatch({ type: 'REGISTRAR_DOCUMENTO_APU', documento: null });
+      return;
+    }
+    const firma = firmaDocumentoApu(estado, apusDe);
+    if (estado.documentoApu?.firma === firma) return;
+    dispatch({ type: 'REGISTRAR_DOCUMENTO_APU', documento: { generadoEn: ahora(), firma, totalApu: total } });
+    toasts.exito(`GenIA generó automáticamente el PDF de APU (${total} APU seleccionados)`);
+    // Solo al entrar al paso: los ítems no cambian mientras se está en él.
+  }, [editable]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const descargarPdf = async () => {
+    try {
+      const { descargarPdfApu } = await import('../../infra/pdf');
+      await descargarPdfApu(estado, apusDe, USUARIO_PILOTO, pdfApu?.generadoEn ?? ahora());
+    } catch (e) {
+      toasts.error(`No fue posible generar el PDF de APU: ${(e as Error).message}`);
+    }
+  };
 
   const archivos: readonly ArchivoListado[] = [
-    { id: 'documento', nombre: nombreDocumento, detalle: 'Generado por GenIA', generado: true },
+    { id: 'documento', nombre: nombreDocumento, detalle: 'Generado por GenIA', generado: { formato: 'excel', onDescargar: onDescargarDocumento } },
+    ...(pdfApu
+      ? [
+          {
+            id: 'pdf-apu',
+            nombre: nombreDocumentoApu(estado.datos.crw),
+            detalle: `Generado automáticamente por GenIA · ${pdfApu.totalApu} APU · ${new Date(pdfApu.generadoEn).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}`,
+            generado: { formato: 'pdf' as const, onDescargar: () => void descargarPdf() },
+          },
+        ]
+      : []),
     ...estado.adjuntos.map((a) => ({ id: a.id, nombre: a.nombre, detalle: `${ETIQUETA_CATEGORIA[a.categoria]} · ${mb(a.tamano)}` })),
   ];
 
@@ -69,8 +109,16 @@ export function Paso5Documentos({ nombreDocumento, onPrevisualizar, onDescargarD
         </div>
         <div className="columna-archivos">
           <div data-guia="archivos">
-            <ArchivosCargados archivos={archivos} editable={editable} onQuitar={(id) => dispatch({ type: 'QUITAR_ADJUNTO', id })} onDescargarGenerado={onDescargarDocumento} />
+            <ArchivosCargados archivos={archivos} editable={editable} onQuitar={(id) => dispatch({ type: 'QUITAR_ADJUNTO', id })} />
           </div>
+          {pdfApu ? (
+            <Nota tipo="info">
+              El PDF de APU incluye índice y ficha con desglose de los {pdfApu.totalApu} APU seleccionados. Si cambia ítems o APU en el paso 1, GenIA lo vuelve a
+              generar al regresar a este paso.
+            </Nota>
+          ) : (
+            estado.datos.categoriaAplicaApu && <p className="ayuda">No se generó PDF de APU: ningún ítem de obra o servicio tiene APU seleccionado.</p>
+          )}
           {editable && pendientes.length > 0 && (
             <div className="pendientes">
               <strong>Pendiente para finalizar:</strong>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { construirDocumento, resumenDocumento } from '../../domain/documento';
+import { nombreDocumentoApu } from '../../domain/documentoApu';
 import { useProceso } from '../../state/ProcesoContext';
 import { USUARIO_PILOTO } from '../components/Marco';
 import { moneda, numero, porcentaje } from '../format';
@@ -185,6 +186,11 @@ export function Previsualizacion({ nombreDocumento, onVolver, onDescargar }: Pro
               <tr>
                 <td>{nombreDocumento}</td>
               </tr>
+              {estado.documentoApu && (
+                <tr>
+                  <td>{nombreDocumentoApu(estado.datos.crw)}</td>
+                </tr>
+              )}
               {estado.adjuntos.map((a) => (
                 <tr key={a.id}>
                   <td>{a.nombre}</td>

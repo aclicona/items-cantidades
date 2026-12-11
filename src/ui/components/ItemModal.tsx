@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { valorTotalItem } from '../../domain/calculos';
 import type { Apu, Articulo, FuentePrecio, Item, TipoApu } from '../../domain/types';
 import { ETIQUETA_FUENTE, FUENTES_V2 } from '../../domain/types';
-import { MSG_PRIORIDAD_HOMOLOGADO, validarItem } from '../../domain/validaciones';
+import { determinarMetodologia, MSG_PRIORIDAD_HOMOLOGADO, validarItemDetallado, type CampoItem, type ErrorItem } from '../../domain/validaciones';
 import { useProceso } from '../../state/ProcesoContext';
 import { leerNumero, moneda, nuevoId, porcentaje } from '../format';
 import { Nota } from './Avisos';
@@ -81,6 +81,28 @@ function aItem(b: Borrador, articulo: Articulo, id: string, previo: Item | null)
   };
 }
 
+/** Campo del borrador → campo de validación cuyo error se limpia al editarlo. */
+const CAMPO_DE_BORRADOR: Partial<Record<keyof Borrador, CampoItem>> = {
+  grupo: 'grupo',
+  subgrupo: 'subgrupo',
+  moneda: 'moneda',
+  trm: 'trm',
+  cantidad: 'cantidad',
+  apuSeleccionadoId: 'apu',
+  valorAplicativoBienes: 'valorAplicativoBienes',
+  valorOtrasFuentesInternas: 'valorOtrasFuentesInternas',
+  valorFuenteExterna: 'valorFuenteExterna',
+  valorConsultaMercado: 'valorConsultaMercado',
+  fuentePrecio: 'fuentePrecio',
+  observaciones: 'observaciones',
+};
+
+const Obligatorio = () => (
+  <abbr className="obligatorio" title="Obligatorio">
+    *
+  </abbr>
+);
+
 interface Props {
   readonly abierto: boolean;
   readonly item: Item | null;
@@ -95,7 +117,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
   const [b, setB] = useState<Borrador>(() => borradorDesde(item));
   const [articulo, setArticulo] = useState<Articulo | null>(null);
   const [errorCodigo, setErrorCodigo] = useState<string | null>(null);
-  const [errores, setErrores] = useState<readonly string[]>([]);
+  const [errores, setErrores] = useState<readonly ErrorItem[]>([]);
   const [selectorApu, setSelectorApu] = useState<TipoApu | null>(null);
   const trmGlobal = estado.trmPorMoneda;
 
@@ -108,7 +130,23 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
     setSelectorApu(null);
   }, [abierto, item, buscarArticulo]);
 
-  const cambiar = <K extends keyof Borrador>(campo: K, valor: Borrador[K]) => setB((prev) => ({ ...prev, [campo]: valor }));
+  const metodologia = determinarMetodologia(estado.datos);
+  // Mejora UX: al corregir un campo desaparece su error, sin esperar al siguiente «Guardar».
+  const limpiarError = (campo: CampoItem) => setErrores((prev) => (prev.some((e) => e.campo === campo) ? prev.filter((e) => e.campo !== campo) : prev));
+  const cambiar = <K extends keyof Borrador>(campo: K, valor: Borrador[K]) => {
+    setB((prev) => ({ ...prev, [campo]: valor }));
+    const asociado = CAMPO_DE_BORRADOR[campo];
+    if (asociado) limpiarError(asociado);
+  };
+  const errorDe = (campo: CampoItem) => {
+    const mensajes = errores.filter((e) => e.campo === campo).map((e) => e.mensaje);
+    return mensajes.length === 0 ? null : (
+      <small className="texto-error" id={`error-${campo}`}>
+        {mensajes.join(' · ')}
+      </small>
+    );
+  };
+  const invalido = (campo: CampoItem) => errores.some((e) => e.campo === campo);
 
   const buscar = () => {
     const codigo = b.codigo.trim();
@@ -120,6 +158,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
       return;
     }
     setErrorCodigo(null);
+    setErrores([]);
     setArticulo(encontrado);
     setB((prev) => ({ ...prev, apuSeleccionadoId: null, fuentePrecio: '', valorAplicativoBienes: '' }));
   };
@@ -147,21 +186,28 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
       fuentePrecio: prev.fuentePrecio === '' || FUENTES_APU.includes(prev.fuentePrecio) ? fuenteApu : prev.fuentePrecio,
     }));
     setSelectorApu(null);
+    limpiarError('apu');
   };
 
   const guardar = () => {
     if (!articulo) {
-      setErrores(['Busque un código válido del catálogo']);
+      setErrorCodigo(b.codigo.trim() === '' ? 'Ingrese el código del ítem y presione Enter para buscarlo' : 'Busque un código válido del catálogo (presione Enter)');
       return;
     }
     const nuevo = aItem(b, articulo, item?.id ?? nuevoId(), item);
-    const encontrados = validarItem(nuevo, estado.items, articulo.apus);
+    const encontrados = validarItemDetallado(nuevo, estado.items, { apus: articulo.apus, manual: { metodologia } });
+    setErrores(encontrados);
     if (encontrados.length > 0) {
-      setErrores(encontrados);
+      // Lleva el foco al primer campo con error; si no es enfocable (p. ej. el APU), al resumen.
+      requestAnimationFrame(() => {
+        const campo = document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]:not(:disabled)');
+        (campo ?? document.querySelector<HTMLElement>('dialog[open] .resumen-errores'))?.focus();
+      });
       return;
     }
     onGuardar(nuevo);
   };
+  const apuObligatorio = metodologia !== 'A' && !esBin && (articulo?.apus.length ?? 0) > 0;
 
   const celdaApu = (tipo: TipoApu) => {
     if (!articulo) return null;
@@ -170,7 +216,10 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
     const etiqueta = tipo === 'HOMOLOGADO' ? 'APU homologado' : 'APU genérico';
     return (
       <div className="campo">
-        <span>{etiqueta}</span>
+        <span>
+          {etiqueta}
+          {apuObligatorio && tipo === 'HOMOLOGADO' && <Obligatorio />}
+        </span>
         {actual ? (
           <>
             <input readOnly value={moneda(actual.valor)} aria-label={etiqueta} title={actual.id} />
@@ -189,18 +238,24 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
     );
   };
 
-  const numerico = (campo: CampoNumerico, etiqueta: string, deshabilitado = false) => (
+  const numerico = (campo: CampoNumerico, etiqueta: string, opciones: { deshabilitado?: boolean; obligatorio?: boolean } = {}) => (
     <label className="campo">
-      <span>{etiqueta}</span>
+      <span>
+        {etiqueta}
+        {opciones.obligatorio && <Obligatorio />}
+      </span>
       <input
         type="number"
         min={0}
         step="0.01"
         placeholder="Indicar"
-        disabled={deshabilitado}
+        disabled={opciones.deshabilitado}
         value={b[campo]}
+        aria-invalid={invalido(campo)}
+        aria-describedby={invalido(campo) ? `error-${campo}` : undefined}
         onChange={(e) => cambiar(campo, e.target.value)}
       />
+      {errorDe(campo)}
     </label>
   );
 
@@ -216,15 +271,28 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
             <button type="button" className="boton boton--secundario" onClick={onCerrar}>
               Cancelar
             </button>
-            <button type="button" className="boton" disabled={!articulo} onClick={guardar}>
+            <button type="button" className="boton" onClick={guardar}>
               Guardar
             </button>
           </>
         }
       >
+        {errores.length > 0 && (
+          <div className="alerta alerta--error resumen-errores" role="alert" tabIndex={-1}>
+            <strong>Revise {errores.length === 1 ? 'el campo marcado' : `los ${errores.length} puntos marcados`} antes de guardar:</strong>
+            <ul>
+              {errores.map((e) => (
+                <li key={`${e.campo}-${e.mensaje}`}>{e.mensaje}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {item === null && (
           <label className="campo campo--busqueda">
-            <span>Buscar ID del ítem en el catálogo</span>
+            <span>
+              Buscar ID del ítem en el catálogo
+              <Obligatorio />
+            </span>
             <input
               type="search"
               inputMode="numeric"
@@ -255,11 +323,13 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
             <div className="form-grid form-grid--2">
               <label className="campo">
                 <span>Grupo o región</span>
-                <input placeholder="Indicar" maxLength={256} value={b.grupo} onChange={(e) => cambiar('grupo', e.target.value)} />
+                <input placeholder="Indicar" maxLength={256} value={b.grupo} aria-invalid={invalido('grupo')} onChange={(e) => cambiar('grupo', e.target.value)} />
+                {errorDe('grupo')}
               </label>
               <label className="campo">
                 <span>Subgrupo</span>
-                <input placeholder="Indicar" maxLength={100} value={b.subgrupo} onChange={(e) => cambiar('subgrupo', e.target.value)} />
+                <input placeholder="Indicar" maxLength={100} value={b.subgrupo} aria-invalid={invalido('subgrupo')} onChange={(e) => cambiar('subgrupo', e.target.value)} />
+                {errorDe('subgrupo')}
               </label>
               <label className="campo">
                 <span>Clasificación · Unidad de medida</span>
@@ -272,6 +342,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
                   onChange={(e) => {
                     const m = e.target.value;
                     setB((prev) => ({ ...prev, moneda: m, trm: m === 'COP' ? '1' : trmGlobal?.[m] !== undefined ? String(trmGlobal[m]) : '' }));
+                    limpiarError('trm');
                   }}
                 >
                   {[...new Set([...MONEDAS, b.moneda])].map((m) => (
@@ -281,8 +352,8 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
               </label>
             </div>
             <div className="form-grid form-grid--3">
-              {numerico('cantidad', 'Cantidad')}
-              {numerico('trm', 'TRM', b.moneda === 'COP')}
+              {numerico('cantidad', 'Cantidad', { obligatorio: true })}
+              {numerico('trm', 'TRM', { deshabilitado: b.moneda === 'COP', obligatorio: b.moneda !== 'COP' })}
               <label className="campo">
                 <span>% participación</span>
                 <input readOnly value={participacion === null ? '' : porcentaje(participacion)} />
@@ -303,16 +374,25 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
 
             <hr className="separador" />
             <h3 className="subtitulo">Valores de referencia</h3>
+            {apuObligatorio && (
+              <Nota tipo="info">
+                La metodología tipo <strong>{metodologia}</strong> exige seleccionar el APU de los ítems de obra o servicio que lo tienen disponible.
+              </Nota>
+            )}
+            {!esBin && errorDe('apu')}
             <div className="form-grid form-grid--3">
               {!esBin && celdaApu('HOMOLOGADO')}
               {!esBin && celdaApu('GENERICO')}
-              {numerico('valorAplicativoBienes', 'Aplicativo de bienes', !esBin)}
+              {numerico('valorAplicativoBienes', 'Aplicativo de bienes', { deshabilitado: !esBin, obligatorio: esBin })}
               {numerico('valorOtrasFuentesInternas', 'Otras fuentes internas')}
               {numerico('valorFuenteExterna', 'Fuente externa')}
               {numerico('valorConsultaMercado', 'Consulta al mercado')}
               <label className="campo">
-                <span>Precio referente unitario</span>
-                <select value={b.fuentePrecio} onChange={(e) => cambiar('fuentePrecio', e.target.value as FuentePrecio | '')}>
+                <span>
+                  Precio referente unitario
+                  <Obligatorio />
+                </span>
+                <select value={b.fuentePrecio} aria-invalid={invalido('fuentePrecio')} onChange={(e) => cambiar('fuentePrecio', e.target.value as FuentePrecio | '')}>
                   <option value="">Seleccione la fuente</option>
                   {fuentes.map((f) => (
                     <option key={f} value={f}>
@@ -320,6 +400,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
                     </option>
                   ))}
                 </select>
+                {errorDe('fuentePrecio')}
               </label>
               <div className="campo">
                 <span>Valor total del ítem</span>
@@ -333,18 +414,21 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
               </Nota>
             )}
             <label className="campo">
-              <span>Descripción de las fuentes de los valores de referencia, observaciones relevantes (TRM, estimaciones, consideraciones, etc.)</span>
-              <textarea rows={2} value={b.observaciones} onChange={(e) => cambiar('observaciones', e.target.value)} />
+              <span>
+                Observaciones
+                <Obligatorio />
+              </span>
+              <small className="ayuda">Descripción de las fuentes de los valores de referencia y observaciones relevantes (TRM, estimaciones, consideraciones, etc.)</small>
+              <textarea
+                rows={2}
+                value={b.observaciones}
+                aria-invalid={invalido('observaciones')}
+                aria-describedby={invalido('observaciones') ? 'error-observaciones' : undefined}
+                onChange={(e) => cambiar('observaciones', e.target.value)}
+              />
+              {errorDe('observaciones')}
             </label>
           </>
-        )}
-
-        {errores.length > 0 && (
-          <ul className="alerta alerta--error" role="alert">
-            {errores.map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
         )}
       </Modal>
       <SeleccionarApuModal

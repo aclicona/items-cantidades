@@ -1,6 +1,7 @@
 /** Validaciones de ítem, de continuidad al paso 2 y de finalización. Ver docs/SPEC.md §6.2, §6.4 y §10. */
-import { calcularAiu, calcularPareto, normalizarSubgrupo, precioReferenteUnitario } from './calculos';
-import type { Apu, DatosProceso, EstadoProceso, Item } from './types';
+import { validarAiu } from './aiu';
+import { calcularPareto, normalizarSubgrupo, precioReferenteUnitario } from './calculos';
+import type { Apu, DatosProceso, EstadoProceso, FuentePrecio, Item } from './types';
 import { ETIQUETA_FUENTE } from './types';
 
 export const MAX_ADJUNTOS_BYTES = 15 * 1024 * 1024;
@@ -17,75 +18,143 @@ export function determinarMetodologia(datos: DatosProceso): Metodologia {
   return datos.tractoSucesivo ? 'C' : 'B';
 }
 
-const CAMPOS_NUMERICOS: ReadonlyArray<[keyof Item, string]> = [
-  ['valorApuHomologado', 'Valor APU homologado'],
-  ['valorApuGenerico', 'Valor APU genérico'],
-  ['valorAplicativoBienes', 'Valor aplicativo de bienes'],
-  ['valorOtrasFuentesInternas', 'Valor otras fuentes internas'],
-  ['valorFuenteExterna', 'Valor fuente externa'],
-  ['valorConsultaMercado', 'Valor consulta al mercado'],
-  ['valorOtro', 'Otro valor'],
+/** Campo del formulario al que se asocia un error (para mostrarlo junto al control). */
+export type CampoItem =
+  | 'grupo'
+  | 'subgrupo'
+  | 'cantidad'
+  | 'moneda'
+  | 'trm'
+  | 'apu'
+  | 'valorAplicativoBienes'
+  | 'valorOtrasFuentesInternas'
+  | 'valorFuenteExterna'
+  | 'valorConsultaMercado'
+  | 'fuentePrecio'
+  | 'observaciones';
+
+export interface ErrorItem {
+  readonly campo: CampoItem;
+  readonly mensaje: string;
+}
+
+type CampoValor = 'valorApuHomologado' | 'valorApuGenerico' | 'valorAplicativoBienes' | 'valorOtrasFuentesInternas' | 'valorFuenteExterna' | 'valorConsultaMercado' | 'valorOtro';
+
+const CAMPOS_NUMERICOS: ReadonlyArray<[CampoValor, string, CampoItem]> = [
+  ['valorApuHomologado', 'Valor APU homologado', 'apu'],
+  ['valorApuGenerico', 'Valor APU genérico', 'apu'],
+  ['valorAplicativoBienes', 'Valor aplicativo de bienes', 'valorAplicativoBienes'],
+  ['valorOtrasFuentesInternas', 'Valor otras fuentes internas', 'valorOtrasFuentesInternas'],
+  ['valorFuenteExterna', 'Valor fuente externa', 'valorFuenteExterna'],
+  ['valorConsultaMercado', 'Valor consulta al mercado', 'valorConsultaMercado'],
+  ['valorOtro', 'Otro valor', 'fuentePrecio'],
 ];
+
+/** Columna del formulario que alimenta cada fuente de precio. */
+const CAMPO_DE_FUENTE: Readonly<Record<FuentePrecio, CampoItem>> = {
+  APU_HOMOLOGADO: 'apu',
+  APU_GENERICO: 'apu',
+  APLICATIVO_BIENES: 'valorAplicativoBienes',
+  OTRAS_FUENTES_INTERNAS: 'valorOtrasFuentesInternas',
+  FUENTE_EXTERNA: 'valorFuenteExterna',
+  CONSULTA_MERCADO: 'valorConsultaMercado',
+  OTRO: 'fuentePrecio',
+};
 
 /** Reglas de un ítem individual (modal Agregar/Editar y carga masiva). */
 export const MSG_PRIORIDAD_HOMOLOGADO =
   'Existen APU homologados disponibles para este ítem. Por prioridad metodológica no puede usar APU genérico; debe seleccionar un APU homologado.';
 export const MSG_SER_SIN_APLICATIVO = 'Los ítems de obra/servicio no deben registrar valor en el campo Aplicativo bienes';
+export const MSG_OBSERVACIONES_OBLIGATORIAS = 'Diligencie las observaciones: describa las fuentes de los valores de referencia y las consideraciones relevantes';
+export const MSG_JUSTIFICACION_BIN = 'Para ítems BIN con fuente distinta a Aplicativo de bienes, justifique en Observaciones';
+export const MAX_DECIMALES = 2;
+
+export const tieneMasDecimales = (valor: number, decimales: number): boolean => {
+  const escalado = valor * 10 ** decimales;
+  return Math.abs(escalado - Math.round(escalado)) > 1e-6;
+};
+
+export interface OpcionesValidacionItem {
+  /** APU disponibles del artículo (para la prioridad del homologado y la selección obligatoria). */
+  readonly apus?: readonly Apu[];
+  /**
+   * Reglas adicionales del modal Agregar/Editar ítem: observaciones obligatorias y, si la metodología
+   * exige APU (B, C o D), selección de APU para ítems de obra/servicio con APU disponibles.
+   */
+  readonly manual?: { readonly metodologia: Metodologia };
+}
 
 /** Reglas de un ítem individual. `apus` = APU disponibles del artículo (para la prioridad del homologado). */
 export function validarItem(item: Item, existentes: readonly Item[], apus: readonly Apu[] = []): readonly string[] {
-  const errores: string[] = [];
+  return validarItemDetallado(item, existentes, { apus }).map((e) => e.mensaje);
+}
+
+/** Igual que `validarItem`, pero cada error indica el campo del formulario al que corresponde. */
+export function validarItemDetallado(item: Item, existentes: readonly Item[], opciones: OpcionesValidacionItem = {}): readonly ErrorItem[] {
+  const apus = opciones.apus ?? [];
+  const errores: ErrorItem[] = [];
+  const agregar = (campo: CampoItem, mensaje: string) => errores.push({ campo, mensaje });
   const grupo = item.grupo.trim();
   const subgrupo = item.subgrupo.trim();
 
-  if (grupo.length > MAX_GRUPO) errores.push('El grupo o zona supera 256 caracteres');
-  if (subgrupo !== '' && grupo === '') errores.push('Para asignar un subgrupo, primero seleccione el Grupo o zona.');
-  if (subgrupo.length > MAX_SUBGRUPO) errores.push('El subgrupo supera 100 caracteres');
-  if (!(Number.isFinite(item.cantidad) && item.cantidad > 0)) errores.push('La cantidad debe ser mayor que cero');
-  if (!/^[A-Za-z]{3}$/.test(item.moneda)) errores.push('La moneda debe tener 3 caracteres');
-  if (!(Number.isFinite(item.trm) && item.trm > 0)) errores.push('La TRM debe ser mayor que cero');
+  if (grupo.length > MAX_GRUPO) agregar('grupo', 'El grupo o zona supera 256 caracteres');
+  if (subgrupo !== '' && grupo === '') agregar('subgrupo', 'Para asignar un subgrupo, primero seleccione el Grupo o zona.');
+  if (subgrupo.length > MAX_SUBGRUPO) agregar('subgrupo', 'El subgrupo supera 100 caracteres');
+  if (!(Number.isFinite(item.cantidad) && item.cantidad > 0)) agregar('cantidad', 'La cantidad debe ser mayor que cero');
+  if (!/^[A-Za-z]{3}$/.test(item.moneda)) agregar('moneda', 'La moneda debe tener 3 caracteres');
+  if (!(Number.isFinite(item.trm) && item.trm > 0)) agregar('trm', 'La TRM debe ser mayor que cero');
+  else if (tieneMasDecimales(item.trm, MAX_DECIMALES)) agregar('trm', `La TRM admite máximo ${MAX_DECIMALES} decimales`);
 
-  for (const [campo, etiqueta] of CAMPOS_NUMERICOS) {
+  for (const [campo, etiqueta, control] of CAMPOS_NUMERICOS) {
     const valor = item[campo];
-    if (typeof valor === 'number' && (!Number.isFinite(valor) || valor < 0)) {
-      errores.push(`El campo ${etiqueta} debe ser un número mayor o igual a cero`);
-    }
+    if (typeof valor !== 'number') continue;
+    if (!Number.isFinite(valor) || valor < 0) agregar(control, `El campo ${etiqueta} debe ser un número mayor o igual a cero`);
+    else if (tieneMasDecimales(valor, MAX_DECIMALES)) agregar(control, `El campo ${etiqueta} admite máximo ${MAX_DECIMALES} decimales`);
   }
 
-  errores.push(...validarPrecio(item));
+  errores.push(...validarPrecio(item, opciones.manual !== undefined));
 
   if (item.clasificacion !== 'BIN' && (item.valorAplicativoBienes !== null || item.fuentePrecio === 'APLICATIVO_BIENES')) {
-    errores.push(MSG_SER_SIN_APLICATIVO);
+    agregar('valorAplicativoBienes', MSG_SER_SIN_APLICATIVO);
   }
   const seleccionado = apus.find((a) => a.id === item.apuSeleccionadoId);
   if (seleccionado?.tipo === 'GENERICO' && apus.some((a) => a.tipo === 'HOMOLOGADO')) {
-    errores.push(MSG_PRIORIDAD_HOMOLOGADO);
+    agregar('apu', MSG_PRIORIDAD_HOMOLOGADO);
+  }
+  const metodologia = opciones.manual?.metodologia;
+  if (metodologia !== undefined && metodologia !== 'A' && item.clasificacion !== 'BIN' && apus.length > 0 && seleccionado === undefined) {
+    agregar('apu', `Seleccione el APU del ítem: la metodología tipo ${metodologia} exige APU para los ítems de obra o servicio que lo tienen disponible`);
   }
 
   const duplicado = existentes.some(
     (e) => e.id !== item.id && e.codigo === item.codigo && e.grupo.trim() === grupo,
   );
-  if (duplicado) errores.push(`El ítem ${item.codigo} ya existe en el grupo ${grupo}`);
+  if (duplicado) agregar('grupo', `El ítem ${item.codigo} ya existe en el grupo ${grupo}`);
 
   return errores;
 }
 
-function validarPrecio(item: Item): readonly string[] {
-  const errores: string[] = [];
+function validarPrecio(item: Item, manual: boolean): readonly ErrorItem[] {
+  const errores: ErrorItem[] = [];
   const esBin = item.clasificacion === 'BIN';
+  const sinObservaciones = item.observaciones.trim() === '';
 
   if (esBin && item.valorAplicativoBienes === null) {
-    errores.push('El valor aplicativo de bienes es obligatorio para ítems BIN (admite cero)');
+    errores.push({ campo: 'valorAplicativoBienes', mensaje: 'El valor aplicativo de bienes es obligatorio para ítems BIN (admite cero)' });
   }
-  if (esBin && item.fuentePrecio !== 'APLICATIVO_BIENES' && item.observaciones.trim() === '') {
-    errores.push('Para ítems BIN con fuente distinta a Aplicativo de bienes, justifique en Observaciones');
+  // La justificación BIN es el caso específico; en el modal, cualquier ítem exige observaciones.
+  const fuenteDistintaAplicativo = item.fuentePrecio !== null && item.fuentePrecio !== 'APLICATIVO_BIENES';
+  if (esBin && fuenteDistintaAplicativo && sinObservaciones) {
+    errores.push({ campo: 'observaciones', mensaje: MSG_JUSTIFICACION_BIN });
+  } else if (manual && sinObservaciones) {
+    errores.push({ campo: 'observaciones', mensaje: MSG_OBSERVACIONES_OBLIGATORIAS });
   }
   if (item.fuentePrecio === null) {
-    errores.push('Seleccione el precio referente unitario');
+    errores.push({ campo: 'fuentePrecio', mensaje: 'Seleccione el precio referente unitario' });
     return errores;
   }
   if (esBin && (item.fuentePrecio === 'APU_HOMOLOGADO' || item.fuentePrecio === 'APU_GENERICO')) {
-    errores.push('Los ítems BIN no admiten APU como precio referente');
+    errores.push({ campo: 'fuentePrecio', mensaje: 'Los ítems BIN no admiten APU como precio referente' });
     return errores;
   }
 
@@ -93,7 +162,10 @@ function validarPrecio(item: Item): readonly string[] {
   const admiteCero = esBin && item.fuentePrecio === 'APLICATIVO_BIENES';
   const valido = precio !== null && (admiteCero ? precio >= 0 : precio > 0);
   if (!valido) {
-    errores.push(`La columna ${ETIQUETA_FUENTE[item.fuentePrecio]} debe tener un valor para la fuente seleccionada`);
+    errores.push({
+      campo: CAMPO_DE_FUENTE[item.fuentePrecio],
+      mensaje: `La columna ${ETIQUETA_FUENTE[item.fuentePrecio]} debe tener un valor para la fuente seleccionada`,
+    });
   }
   return errores;
 }
@@ -329,13 +401,8 @@ export function validarFinalizacion(estado: EstadoProceso, apusDe: BuscarApus): 
   }
   if (estado.tipoAceptacion === null) pendientes.push('Seleccione el tipo de aceptación (paso 4)');
 
-  const tieneAiu = calcularAiu(estado.items, estado.aiu).some(
-    (b) => b.config.modalidad === 'AIU' && (b.config.pctAdministracion > 0 || b.config.pctUtilidad > 0),
-  );
+  pendientes.push(...validarAiu(estado));
   const categorias = new Set(estado.adjuntos.map((a) => a.categoria));
-  if (tieneAiu && !categorias.has('MEMORIA_AIU')) {
-    pendientes.push('Cargue la memoria de cálculo de Administración y utilidad');
-  }
   if (estado.reajuste > 0 && !categorias.has('MEMORIA_REAJUSTE')) {
     pendientes.push('Cargue la memoria de cálculo del reajuste');
   }

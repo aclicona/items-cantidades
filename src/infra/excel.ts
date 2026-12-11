@@ -1,7 +1,9 @@
 /** Lectura/escritura de Excel con ExcelJS: plantilla, documento final e índice APU. */
 import ExcelJS from 'exceljs';
+import { descargarBlob } from './descarga';
 import { construirDocumento, resumenDocumento } from '../domain/documento';
-import { ENCABEZADOS, filasExportacion, type FilaPlantilla } from '../domain/plantilla';
+import { nombreDocumentoApu } from '../domain/documentoApu';
+import { ENCABEZADOS, filasExportacion, type Encabezado, type FilaPlantilla, type ResultadoCarga } from '../domain/plantilla';
 import type { Apu, EstadoProceso } from '../domain/types';
 import { ETIQUETA_FUENTE, FUENTES_V2 } from '../domain/types';
 
@@ -22,15 +24,7 @@ export class ErrorExcel extends Error {}
 export const nombreDocumento = (crw: string) => `003-Ítems y cantidades (presupuestación) ${crw}.xlsx`;
 
 function descargar(buffer: ArrayBuffer, nombre: string): void {
-  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-  const url = URL.createObjectURL(blob);
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.download = nombre;
-  document.body.appendChild(enlace);
-  enlace.click();
-  enlace.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  descargarBlob(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nombre);
 }
 
 function encabezadoVerde(fila: ExcelJS.Row): void {
@@ -42,21 +36,24 @@ function encabezadoVerde(fila: ExcelJS.Row): void {
   });
 }
 
-/** Plantilla con los encabezados reales V2; vacía o con los datos actuales. */
-export async function descargarPlantilla(estado: EstadoProceso, conDatos: boolean): Promise<void> {
+/** Filas con valores por encabezado de la plantilla; las columnas omitidas quedan vacías. */
+export type FilaParaPlantilla = Partial<Record<Encabezado, string | number | null>>;
+
+const FILAS_CON_LISTA = 2000;
+
+/** Libro de la plantilla V2 (encabezados, nota de subgrupo y lista de fuentes) con las filas dadas. */
+export function libroPlantilla(filas: readonly FilaParaPlantilla[]): ExcelJS.Workbook {
   const libro = new ExcelJS.Workbook();
   const hoja = libro.addWorksheet('Hoja1');
   hoja.addRow([...ENCABEZADOS]);
   encabezadoVerde(hoja.getRow(1));
   hoja.getCell(1, ENCABEZADOS.indexOf('Subgrupo') + 1).note = NOTA_SUBGRUPO;
   hoja.columns.forEach((c) => (c.width = 22));
-  if (conDatos) {
-    for (const fila of filasExportacion(estado.items)) hoja.addRow(ENCABEZADOS.map((e) => fila[e]));
-  }
+  for (const fila of filas) hoja.addRow(ENCABEZADOS.map((e) => fila[e] ?? null));
   // Lista de SharePoint vigente para «Precio referente unitario» (validación «Detener»).
   const lista = `"${FUENTES_V2.map((f) => ETIQUETA_FUENTE[f]).join(',')}"`;
   const colFuente = ENCABEZADOS.indexOf('Precio referente unitario') + 1;
-  for (let fila = 2; fila <= Math.max(estado.items.length + 1, 2000); fila++) {
+  for (let fila = 2; fila <= Math.max(filas.length + 1, FILAS_CON_LISTA); fila++) {
     hoja.getCell(fila, colFuente).dataValidation = {
       type: 'list',
       allowBlank: true,
@@ -66,6 +63,12 @@ export async function descargarPlantilla(estado: EstadoProceso, conDatos: boolea
       error: 'El valor ingresado no pertenece a la lista de SharePoint vigente.',
     };
   }
+  return libro;
+}
+
+/** Plantilla con los encabezados reales V2; vacía o con los datos actuales. */
+export async function descargarPlantilla(estado: EstadoProceso, conDatos: boolean): Promise<void> {
+  const libro = libroPlantilla(conDatos ? filasExportacion(estado.items) : []);
   descargar(await libro.xlsx.writeBuffer(), `items_y_cantidades_${estado.datos.crw}${conDatos ? '' : '_vacia'}.xlsx`);
 }
 
@@ -248,6 +251,7 @@ export async function descargarDocumento(estado: EstadoProceso, requeridor: stri
   soportes.addRow([]);
   encabezadoVerde(soportes.addRow(['Documento', 'Tipo', 'Tamaño (bytes)']));
   soportes.columns = [{ width: 60 }, { width: 28 }, { width: 16 }];
+  if (estado.documentoApu) soportes.addRow([nombreDocumentoApu(estado.datos.crw), 'PDF APU (generado por GenIA)', null]);
   estado.adjuntos.forEach((a) => soportes.addRow([a.nombre, a.categoria, a.tamano]));
 
   descargar(await libro.xlsx.writeBuffer(), nombreDocumento(estado.datos.crw));
@@ -269,4 +273,14 @@ export async function descargarIndiceApu(estado: EstadoProceso, apusDe: (codigo:
     }
   }
   descargar(await libro.xlsx.writeBuffer(), `Indice_APU_${estado.datos.crw}.xlsx`);
+}
+
+/** Reporte de la carga masiva: una fila por registro rechazado, con su número de fila en el Excel original. */
+export async function descargarReporteErrores(resultado: ResultadoCarga, crw: string): Promise<void> {
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Errores de carga');
+  encabezadoVerde(hoja.addRow(['Fila del archivo', 'Código del ítem', 'Tipo de error', 'Detalle']));
+  hoja.columns = [16, 18, 22, 100].map((width) => ({ width }));
+  for (const e of resultado.errores) hoja.addRow([e.fila, e.codigo, e.tipo === 'GIP' ? 'Código GIP no encontrado' : 'Validación', e.mensaje]);
+  descargar(await libro.xlsx.writeBuffer(), `Errores_carga_masiva_${crw}.xlsx`);
 }

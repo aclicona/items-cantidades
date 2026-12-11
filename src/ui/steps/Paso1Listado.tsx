@@ -1,16 +1,15 @@
-import { ArrowDownUp, DollarSign, Download, FileDown, Pencil, Plus, Trash2, Upload } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { ArrowDownUp, DollarSign, Download, FileSpreadsheet, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { calcularPareto, calcularTotales, ordenarItems, precioReferenteUnitario, valorTotalItem } from '../../domain/calculos';
-import { procesarPlantilla, type ResultadoCarga } from '../../domain/plantilla';
-import type { Apu, FuentePrecio, Item } from '../../domain/types';
+import type { Apu, Item } from '../../domain/types';
 import { ETIQUETA_FUENTE } from '../../domain/types';
 import { validarContinuidad, type ResultadoContinuidad } from '../../domain/validaciones';
 import { itemsDemo } from '../../data/demo';
 import { useProceso } from '../../state/ProcesoContext';
 import { AvisoDestacado } from '../components/Avisos';
+import { CargaMasivaModal } from '../components/CargaMasivaModal';
 import { ItemModal } from '../components/ItemModal';
 import { Confirmar } from '../components/Modal';
-import { ResumenCargaModal } from '../components/ResumenCargaModal';
 import { useToasts } from '../components/Toasts';
 import { TrmModal } from '../components/TrmModal';
 import { ValidacionesModal } from '../components/ValidacionesModal';
@@ -61,14 +60,11 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
   const [trmAbierto, setTrmAbierto] = useState(false);
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
-  const [aplicarFuente, setAplicarFuente] = useState<FuentePrecio | null>(null);
+  const [cargaMasiva, setCargaMasiva] = useState(false);
   const [filtros, setFiltros] = useState<Partial<Record<Columna, string>>>({});
   const [soloPareto, setSoloPareto] = useState(false);
   const [orden, setOrden] = useState<Orden>('grupo');
-  const [resumenCarga, setResumenCarga] = useState<ResultadoCarga | null>(null);
   const [validaciones, setValidaciones] = useState<ResultadoContinuidad | null>(null);
-  const [procesando, setProcesando] = useState(false);
-  const archivo = useRef<HTMLInputElement>(null);
 
   // Memoizado: Pareto y orden se recalculan solo cuando cambian los ítems (#1083998).
   const pareto = useMemo(() => calcularPareto(estado.items), [estado.items]);
@@ -99,49 +95,21 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
   const todosVisibles = visibles.length > 0 && visibles.every((i) => seleccion.has(i.id));
 
   const guardarItem = (item: Item) => {
-    const previo = estado.items.find((i) => i.id === item.id);
     dispatch({ type: 'GUARDAR_ITEM', item });
     setModalItem({ abierto: false, item: null });
     toasts.exito('Información guardada de manera exitosa');
-    if (item.fuentePrecio && item.fuentePrecio !== previo?.fuentePrecio && estado.items.some((i) => i.id !== item.id)) {
-      setAplicarFuente(item.fuentePrecio);
-    }
   };
 
-  const cargarArchivo = async (seleccionado: File | undefined) => {
-    if (!seleccionado) return;
-    setProcesando(true);
+  const descargarIndice = async () => {
     try {
-      const { leerPlantilla } = await import('../../infra/excel');
-      const filas = await leerPlantilla(seleccionado);
-      const resultado = procesarPlantilla(filas, estado.items, buscarArticulo, nuevoId);
-      dispatch({ type: 'ANEXAR_ITEMS', items: resultado.validos });
-      setResumenCarga(resultado);
+      await (await import('../../infra/excel')).descargarIndiceApu(estado, apusDe);
     } catch (e) {
-      toasts.error((e as Error).message);
-    } finally {
-      setProcesando(false);
-      if (archivo.current) archivo.current.value = '';
+      toasts.error(`No fue posible generar el índice APU: ${(e as Error).message}`);
     }
   };
 
-  const ejecutar = async (accion: () => Promise<void>, error: string) => {
-    try {
-      await accion();
-    } catch (e) {
-      toasts.error(`${error}: ${(e as Error).message}`);
-    }
-  };
-  const descargarPlantilla = () =>
-    ejecutar(async () => (await import('../../infra/excel')).descargarPlantilla(estado, estado.items.length > 0), 'No fue posible generar la plantilla');
-  const descargarIndice = () =>
-    ejecutar(async () => (await import('../../infra/excel')).descargarIndiceApu(estado, apusDe), 'No fue posible generar el índice APU');
-
-  const continuar = () => {
-    const resultado = validarContinuidad(estado.items, estado.datos, apusDe);
-    if (resultado.aprobado) onContinuar();
-    else setValidaciones(resultado);
-  };
+  // Siempre se muestra el resultado: con incumplimientos para corregir o, si todo cumple, para confirmar el avance.
+  const continuar = () => setValidaciones(validarContinuidad(estado.items, estado.datos, apusDe));
 
   const precioCelda = (i: Item) => {
     const apus = apusDe(i.codigo);
@@ -168,7 +136,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
   return (
     <>
       {estado.datos.categoriaAplicaApu ? (
-        <AvisoDestacado detalle="Si los ítems tienen APU asociado, genere el PDF del APU cuando diligencie toda la información del paso 1.">
+        <AvisoDestacado detalle="El PDF con los APU seleccionados se genera automáticamente al llegar al paso 5 (documentos soporte).">
           Los ítems clasificados como Pareto para tu proceso de contratación requieren la elaboración de APU
         </AvisoDestacado>
       ) : (
@@ -187,22 +155,12 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
               </button>
             </div>
           )}
-          <button type="button" className="boton boton--azul" disabled={estado.items.length === 0} onClick={descargarIndice}>
+          <button type="button" className="boton boton--secundario" onClick={() => setCargaMasiva(true)} data-guia="carga-masiva">
+            <FileSpreadsheet size={18} /> Carga masiva
+          </button>
+          <button type="button" className="boton boton--azul acciones-listado__derecha" disabled={estado.items.length === 0} onClick={descargarIndice}>
             <Download size={18} /> Descargar Índice APU
           </button>
-          <button type="button" className="boton boton--azul" disabled title="La generación del PDF del APU no está disponible en el piloto">
-            <FileDown size={18} /> PDF APU
-          </button>
-          <div className="carga-masiva" data-guia="carga-masiva">
-            <span className="carga-masiva__titulo">Carga masiva</span>
-            <button type="button" className="boton" onClick={descargarPlantilla} title={estado.items.length > 0 ? 'Incluye los ítems actuales' : 'Plantilla vacía'}>
-              <Download size={18} /> Descargar plantilla
-            </button>
-            <button type="button" className="boton" disabled={!editable || procesando} onClick={() => archivo.current?.click()}>
-              <Upload size={18} /> {procesando ? 'Procesando…' : 'Cargar plantilla'}
-            </button>
-            <input ref={archivo} type="file" accept=".xlsx" hidden aria-label="Archivo de plantilla" onChange={(e) => cargarArchivo(e.target.files?.[0])} />
-          </div>
         </div>
 
         {editable && seleccion.size > 0 && (
@@ -269,7 +227,10 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
                   <td colSpan={14} className="vacio">
                     {estado.items.length === 0 ? (
                       <>
-                        Aún no hay ítems. Use <strong>Agregar ítem</strong> o la <strong>Carga masiva</strong>
+                        Aún no hay ítems. Use <strong>Agregar ítem</strong> o la{' '}
+                        <button type="button" className="enlace" onClick={() => setCargaMasiva(true)}>
+                          carga masiva
+                        </button>
                         {editable && (
                           <>
                             {' '}o{' '}
@@ -363,20 +324,15 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
           toasts.exito('Ítems eliminados de manera exitosa');
         }}
       />
-      <Confirmar
-        abierto={aplicarFuente !== null}
-        titulo="Aplicar a todos los ítems"
-        mensaje={aplicarFuente ? `¿Desea aplicar «${ETIQUETA_FUENTE[aplicarFuente]}» como precio referente unitario a los demás ítems? Solo se aplicará en los ítems que tengan valor en esa fuente y en los que la fuente aplique a su tipo.` : ''}
-        textoConfirmar="Sí"
-        textoCancelar="No"
-        onCancelar={() => setAplicarFuente(null)}
-        onConfirmar={() => {
-          if (aplicarFuente) dispatch({ type: 'APLICAR_FUENTE_TODOS', fuente: aplicarFuente });
-          setAplicarFuente(null);
+      <CargaMasivaModal abierto={cargaMasiva} onCerrar={() => setCargaMasiva(false)} />
+      <ValidacionesModal
+        resultado={validaciones}
+        onCerrar={() => setValidaciones(null)}
+        onContinuar={() => {
+          setValidaciones(null);
+          onContinuar();
         }}
       />
-      <ResumenCargaModal resultado={resumenCarga} onCerrar={() => setResumenCarga(null)} />
-      <ValidacionesModal resultado={validaciones} onCerrar={() => setValidaciones(null)} />
     </>
   );
 }

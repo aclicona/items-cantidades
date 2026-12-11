@@ -44,27 +44,6 @@ describe('reducer', () => {
     expect(s3.aiu[claveAiu(nuevos[1])].pctAdministracion).toBe(0.15);
   });
 
-  test('APLICAR_FUENTE_TODOS solo asigna la fuente donde es válida (revisión M2)', () => {
-    let s = reducer(conItems(), { type: 'GUARDAR_ITEM', item: crearItem({ id: 'ser', valorAplicativoBienes: null }) });
-    s = reducer(s, { type: 'GUARDAR_ITEM', item: crearItem({ id: 'bin', clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES', valorAplicativoBienes: 5 }) });
-    // Aplicativo de bienes no se asigna a SER; una fuente sin valor tampoco.
-    const s2 = reducer(s, { type: 'APLICAR_FUENTE_TODOS', fuente: 'APLICATIVO_BIENES' });
-    expect(s2.items.find((i) => i.id === 'ser')?.fuentePrecio).toBe('CONSULTA_MERCADO');
-    const s3 = reducer(s, { type: 'APLICAR_FUENTE_TODOS', fuente: 'FUENTE_EXTERNA' });
-    expect(s3.items.find((i) => i.id === 'ser')?.fuentePrecio).toBe('CONSULTA_MERCADO');
-  });
-
-  test('APLICAR_FUENTE_TODOS no asigna fuentes APU a ítems BIN', () => {
-    const conApu = reducer(conItems(), { type: 'GUARDAR_ITEM', item: { ...conItems().items[0], valorApuGenerico: 900 } });
-    const s1 = reducer(conApu, {
-      type: 'GUARDAR_ITEM',
-      item: crearItem({ id: 'bin', clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES' }),
-    });
-    const s2 = reducer(s1, { type: 'APLICAR_FUENTE_TODOS', fuente: 'APU_GENERICO' });
-    expect(s2.items.find((i) => i.id === 'a')?.fuentePrecio).toBe('APU_GENERICO');
-    expect(s2.items.find((i) => i.id === 'bin')?.fuentePrecio).toBe('APLICATIVO_BIENES');
-  });
-
   test('ciclo de estados: edición → revisión (solo lectura) → rechazo → edición → finalizado', () => {
     const enRevision = reducer(conItems(), { type: 'ENVIAR_REVISION', fecha: FECHA });
     expect(enRevision.estado).toBe('EN_REVISION');
@@ -168,5 +147,53 @@ describe('FIJAR_AIU_HABILITADO (paso 2)', () => {
   test('la plantilla con porcentajes habilita A&U', () => {
     const s = reducer(conItems(), { type: 'ANEXAR_ITEMS', items: [crearItem({ id: 'p', pctAdministracion: 0.2, pctUtilidad: 0.05 })] });
     expect(s.aiuHabilitado).toBe(true);
+  });
+
+  test('«Sí» marca con A&U todos los grupos y conserva los porcentajes ya ingresados', () => {
+    let s = reducer(conItems(), { type: 'GUARDAR_ITEM', item: crearItem({ id: 'h', grupo: 'H' }) });
+    const claveG = claveAiu(s.items[0]);
+    s = reducer(s, { type: 'CONFIGURAR_AIU', clave: claveG, config: { modalidad: 'TODO_COSTO', pctAdministracion: 0.1, pctUtilidad: 0 } });
+    s = reducer(s, { type: 'FIJAR_AIU_HABILITADO', valor: true });
+    expect(s.aiu[claveG]).toEqual({ modalidad: 'AIU', pctAdministracion: 0.1, pctUtilidad: 0 });
+    expect(s.aiu[claveAiu(s.items[1])]).toEqual({ modalidad: 'AIU', pctAdministracion: 0, pctUtilidad: 0 });
+  });
+});
+
+describe('FIJAR_AIU_GRUPO (A&U por grupo)', () => {
+  function dosGrupos(): EstadoProceso {
+    let s = reducer(conItems(), { type: 'GUARDAR_ITEM', item: crearItem({ id: 'g2', grupo: 'G', subgrupo: '', clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES', valorAplicativoBienes: 5, valorConsultaMercado: null }) });
+    s = reducer(s, { type: 'GUARDAR_ITEM', item: crearItem({ id: 'h', grupo: 'H' }) });
+    return reducer(s, { type: 'FIJAR_AIU_HABILITADO', valor: true });
+  }
+
+  test('deshabilitar un grupo deja sus bloques a todo costo sin tocar los demás grupos', () => {
+    let s = dosGrupos();
+    const claveH = claveAiu(s.items[2]);
+    s = reducer(s, { type: 'CONFIGURAR_AIU', clave: claveH, config: { modalidad: 'AIU', pctAdministracion: 0.2, pctUtilidad: 0.05 } });
+    const sinG = reducer(s, { type: 'FIJAR_AIU_GRUPO', grupo: 'G', habilitado: false });
+    expect(sinG.aiu[claveAiu(s.items[0])]).toEqual({ modalidad: 'TODO_COSTO', pctAdministracion: 0, pctUtilidad: 0 });
+    expect(sinG.aiu[claveAiu(s.items[1])]).toEqual({ modalidad: 'TODO_COSTO', pctAdministracion: 0, pctUtilidad: 0 });
+    expect(sinG.aiu[claveH]).toEqual({ modalidad: 'AIU', pctAdministracion: 0.2, pctUtilidad: 0.05 });
+    expect(sinG.aiuHabilitado).toBe(true);
+  });
+
+  test('habilitar un grupo lo marca como AIU con los porcentajes en cero', () => {
+    const s = reducer(conItems(), { type: 'FIJAR_AIU_GRUPO', grupo: ' G ', habilitado: true });
+    expect(s.aiu[claveAiu(s.items[0])]).toEqual({ modalidad: 'AIU', pctAdministracion: 0, pctUtilidad: 0 });
+    expect(s.aiuHabilitado).toBe(true);
+  });
+
+  test('no aplica en solo lectura', () => {
+    const enRevision = reducer(dosGrupos(), { type: 'ENVIAR_REVISION', fecha: FECHA });
+    expect(reducer(enRevision, { type: 'FIJAR_AIU_GRUPO', grupo: 'G', habilitado: false })).toBe(enRevision);
+  });
+});
+
+describe('REGISTRAR_DOCUMENTO_APU (PDF APU del paso 5)', () => {
+  test('registra y limpia los metadatos del PDF generado', () => {
+    const documento = { generadoEn: FECHA, firma: 'abc12345', totalApu: 3 };
+    const s = reducer(conItems(), { type: 'REGISTRAR_DOCUMENTO_APU', documento });
+    expect(s.documentoApu).toEqual(documento);
+    expect(reducer(s, { type: 'REGISTRAR_DOCUMENTO_APU', documento: null }).documentoApu).toBeNull();
   });
 });

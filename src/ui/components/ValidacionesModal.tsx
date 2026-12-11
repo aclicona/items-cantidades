@@ -1,4 +1,4 @@
-import { SquareCheck, X } from 'lucide-react';
+import { CircleCheck, SquareCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AmbitoValidacion, ResultadoContinuidad } from '../../domain/validaciones';
 import { Modal } from './Modal';
@@ -6,6 +6,8 @@ import { Modal } from './Modal';
 interface Props {
   readonly resultado: ResultadoContinuidad | null;
   readonly onCerrar: () => void;
+  /** Si todas las validaciones se cumplen, el modal confirma y ofrece continuar al paso 2. */
+  readonly onContinuar?: () => void;
 }
 
 const PESTANAS: ReadonlyArray<[AmbitoValidacion, string]> = [
@@ -14,7 +16,7 @@ const PESTANAS: ReadonlyArray<[AmbitoValidacion, string]> = [
 ];
 
 /** Panel de validaciones V2: pestañas «presupuesto» e «ítems» (#1060517, #1084527). */
-export function ValidacionesModal({ resultado, onCerrar }: Props) {
+export function ValidacionesModal({ resultado, onCerrar, onContinuar }: Props) {
   const [pestana, setPestana] = useState<AmbitoValidacion>('PRESUPUESTO');
 
   // Mejora UX: abre en la pestaña que tiene incumplimientos.
@@ -27,6 +29,7 @@ export function ValidacionesModal({ resultado, onCerrar }: Props) {
   if (!resultado) return null;
   const visibles = resultado.resultados.filter((r) => r.ambito === pestana);
   const fallas = (ambito: AmbitoValidacion) => resultado.resultados.filter((r) => r.ambito === ambito && !r.cumple).length;
+  const confirmar = resultado.aprobado && onContinuar !== undefined;
 
   return (
     <Modal
@@ -35,11 +38,31 @@ export function ValidacionesModal({ resultado, onCerrar }: Props) {
       titulo={`Validaciones — Metodología tipo ${resultado.metodologia}`}
       onCerrar={onCerrar}
       pie={
-        <button type="button" className="boton" onClick={onCerrar}>
-          Cerrar
-        </button>
+        confirmar ? (
+          <>
+            <button type="button" className="boton boton--secundario" onClick={onCerrar}>
+              Revisar listado
+            </button>
+            <button type="button" className="boton" onClick={onContinuar}>
+              Continuar al paso 2
+            </button>
+          </>
+        ) : (
+          <button type="button" className="boton" onClick={onCerrar}>
+            Cerrar
+          </button>
+        )
       }
     >
+      {confirmar && (
+        <div className="validaciones__exito" role="status">
+          <CircleCheck size={28} aria-hidden="true" />
+          <div>
+            <strong>El listado cumple todas las validaciones ({resultado.resultados.length}).</strong>
+            <span>Revise el detalle en las pestañas y confirme para continuar con administración y utilidad.</span>
+          </div>
+        </div>
+      )}
       <div className="pestanas-pildora" role="tablist">
         {PESTANAS.map(([ambito, etiqueta]) => {
           const total = resultado.resultados.filter((r) => r.ambito === ambito).length;

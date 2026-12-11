@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { calcularAiu, calcularTotales, compararTexto, redondear2, type BloqueAiu } from '../../domain/calculos';
+import { aiuHabilitado, resumirGruposAiu, validarAiu, type GrupoAiu } from '../../domain/aiu';
+import { calcularAiu, calcularTotales, redondear2, type BloqueAiu } from '../../domain/calculos';
 import { useProceso } from '../../state/ProcesoContext';
 import { Confirmar } from '../components/Modal';
 import { useToasts } from '../components/Toasts';
@@ -15,38 +16,42 @@ interface Props {
   readonly onContinuar: () => void;
 }
 
-/** Paso 2 V2 — Administración y utilidad (#930428, #1094479, #1035988, #1071439). */
+/** Paso 2 V2 — Administración y utilidad, habilitable por Grupo o zona (#930428, #1094479, #1035988, #1071439). */
 export function Paso2Aiu({ onContinuar }: Props) {
   const { estado, dispatch, editable } = useProceso();
   const toasts = useToasts();
   const adjuntar = useAdjuntar('MEMORIA_AIU');
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
+  const [grupoADescartar, setGrupoADescartar] = useState<GrupoAiu | null>(null);
+  const [intentoContinuar, setIntentoContinuar] = useState(false);
   const bloques = useMemo(() => calcularAiu(estado.items, estado.aiu), [estado.items, estado.aiu]);
+  const grupos = useMemo(() => resumirGruposAiu(bloques), [bloques]);
   const totales = useMemo(() => calcularTotales(estado.items, estado.aiu), [estado.items, estado.aiu]);
-  const grupos = useMemo(() => [...new Set(bloques.map((b) => b.grupo))].sort(compararTexto), [bloques]);
+  const pendientes = useMemo(() => validarAiu(estado), [estado]);
   const [pestana, setPestana] = useState<string | null>(null);
-  const activa = pestana !== null && grupos.includes(pestana) ? pestana : (grupos[0] ?? null);
-  // Estados guardados antes de V2 no tienen la respuesta: se deduce de la configuración existente.
-  const habilitado = estado.aiuHabilitado ?? Object.values(estado.aiu).some((c) => c.modalidad === 'AIU');
+  const activo = grupos.find((g) => g.grupo === pestana) ?? grupos[0] ?? null;
+  const habilitado = aiuHabilitado(estado);
   const memorias = estado.adjuntos.filter((a) => a.categoria === 'MEMORIA_AIU');
-  const conSubgrupo = bloques.some((b) => b.grupo === activa && b.subgrupoEtiqueta !== '');
+  const gruposConAiu = grupos.filter((g) => g.habilitado).length;
 
   const fijarPct = (b: BloqueAiu, campo: 'pctAdministracion' | 'pctUtilidad', texto: string) => {
-    const config = { ...b.config, [campo]: leerPct(texto) };
-    const modalidad = config.pctAdministracion > 0 || config.pctUtilidad > 0 ? 'AIU' : 'TODO_COSTO';
-    dispatch({ type: 'CONFIGURAR_AIU', clave: b.clave, config: { ...config, modalidad } });
+    // El bloque pertenece a un grupo con A&U: queda en modalidad AIU aunque el porcentaje sea 0.
+    dispatch({ type: 'CONFIGURAR_AIU', clave: b.clave, config: { ...b.config, [campo]: leerPct(texto), modalidad: 'AIU' } });
+  };
+
+  const fijarGrupo = (g: GrupoAiu, valor: boolean) => {
+    if (!valor && g.conPorcentajes) {
+      setGrupoADescartar(g);
+      return;
+    }
+    dispatch({ type: 'FIJAR_AIU_GRUPO', grupo: g.grupo, habilitado: valor });
   };
 
   const continuar = () => {
-    if (habilitado && editable) {
-      if (totales.administracion + totales.utilidad === 0) {
-        toasts.error('Ingrese al menos un porcentaje de administración o utilidad, o responda «No».');
-        return;
-      }
-      if (memorias.length === 0) {
-        toasts.error('Cargue la memoria de cálculo de administración y utilidad.');
-        return;
-      }
+    if (habilitado && editable && pendientes.length > 0) {
+      setIntentoContinuar(true);
+      toasts.error(pendientes.length === 1 ? pendientes[0] : `Hay ${pendientes.length} pendientes en administración y utilidad. Revíselos antes de continuar.`);
+      return;
     }
     onContinuar();
   };
@@ -65,51 +70,32 @@ export function Paso2Aiu({ onContinuar }: Props) {
             No
           </label>
         </div>
+        {habilitado && grupos.length > 0 && (
+          <span className="pregunta__resumen">
+            Grupos con A&amp;U: <strong>{gruposConAiu}</strong> de {grupos.length}
+          </span>
+        )}
       </div>
 
-      {habilitado && (
+      {habilitado && activo && (
         <>
-          <div className="pestanas-pildora pestanas-pildora--izquierda" role="tablist">
+          <p className="ayuda">Indique en cada grupo si tiene administración y utilidad. Los grupos marcados con «No» se presupuestan a todo costo.</p>
+          <div className="pestanas-pildora pestanas-pildora--izquierda" role="tablist" data-guia="grupos-aiu">
             {grupos.map((g) => (
-              <button key={g} type="button" role="tab" aria-selected={g === activa} className={`pestana-pildora${g === activa ? ' pestana-pildora--activa' : ''}`} onClick={() => setPestana(g)}>
-                {g || SIN_GRUPO}
+              <button
+                key={g.grupo}
+                type="button"
+                role="tab"
+                aria-selected={g.grupo === activo.grupo}
+                className={`pestana-pildora${g.grupo === activo.grupo ? ' pestana-pildora--activa' : ''}`}
+                onClick={() => setPestana(g.grupo)}
+              >
+                {g.grupo || SIN_GRUPO}
+                <span className={`estado-grupo${g.habilitado ? ' estado-grupo--aiu' : ''}`}>{g.habilitado ? 'A&U' : 'Todo costo'}</span>
               </button>
             ))}
           </div>
-          <div className="tabla-contenedor" data-guia="tabla-aiu">
-            <table className="tabla tabla--centrada">
-              <thead>
-                <tr>
-                  {conSubgrupo && <th>Subgrupo</th>}
-                  <th>Clasificación</th>
-                  <th>Costo directo</th>
-                  <th>% administración</th>
-                  <th>% utilidad</th>
-                  <th>Administración</th>
-                  <th>Utilidad</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bloques
-                  .filter((b) => b.grupo === activa)
-                  .map((b) => (
-                    <tr key={b.clave}>
-                      {conSubgrupo && <td>{b.subgrupoEtiqueta || '—'}</td>}
-                      <td>{b.clasificacion}</td>
-                      <td className="num">{moneda(b.costoDirecto)}</td>
-                      <td>
-                        <input type="number" min={0} max={100} step="0.01" aria-label={`% administración ${b.clave}`} disabled={!editable} value={pctTexto(b.config.pctAdministracion)} onChange={(e) => fijarPct(b, 'pctAdministracion', e.target.value)} />
-                      </td>
-                      <td>
-                        <input type="number" min={0} max={100} step="0.01" aria-label={`% utilidad ${b.clave}`} disabled={!editable} value={pctTexto(b.config.pctUtilidad)} onChange={(e) => fijarPct(b, 'pctUtilidad', e.target.value)} />
-                      </td>
-                      <td className="num">{moneda(b.administracion)}</td>
-                      <td className="num">{moneda(b.utilidad)}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
+          <PanelGrupo grupo={activo} editable={editable} onFijar={(v) => fijarGrupo(activo, v)} onPct={fijarPct} />
           <dl className="metricas">
             <div>
               <dt>Costo directo</dt>
@@ -135,6 +121,17 @@ export function Paso2Aiu({ onContinuar }: Props) {
         </>
       )}
 
+      {intentoContinuar && editable && pendientes.length > 0 && (
+        <div className="pendientes" role="alert">
+          <strong>Pendiente para continuar:</strong>
+          <ul>
+            {pendientes.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className={habilitado ? 'pie-paso' : 'pie-paso pie-paso--centrado'}>
         {habilitado && editable && (
           <button type="button" className="boton boton--secundario" onClick={() => setConfirmarCancelar(true)}>
@@ -149,7 +146,7 @@ export function Paso2Aiu({ onContinuar }: Props) {
       <Confirmar
         abierto={confirmarCancelar}
         titulo="Cancelar administración y utilidad"
-        mensaje="Se descartarán los porcentajes ingresados y la memoria de cálculo cargada. ¿Desea continuar?"
+        mensaje="Se descartarán los porcentajes de todos los grupos y la memoria de cálculo cargada. ¿Desea continuar?"
         textoConfirmar="Sí, cancelar"
         textoCancelar="No"
         onCancelar={() => setConfirmarCancelar(false)}
@@ -158,6 +155,88 @@ export function Paso2Aiu({ onContinuar }: Props) {
           setConfirmarCancelar(false);
         }}
       />
+      <Confirmar
+        abierto={grupoADescartar !== null}
+        titulo="Grupo sin administración y utilidad"
+        mensaje={`Se descartarán los porcentajes del grupo «${grupoADescartar?.grupo || SIN_GRUPO}» y sus ítems quedarán a todo costo. ¿Desea continuar?`}
+        textoConfirmar="Sí, quitar"
+        textoCancelar="No"
+        onCancelar={() => setGrupoADescartar(null)}
+        onConfirmar={() => {
+          if (grupoADescartar) dispatch({ type: 'FIJAR_AIU_GRUPO', grupo: grupoADescartar.grupo, habilitado: false });
+          setGrupoADescartar(null);
+        }}
+      />
     </section>
+  );
+}
+
+interface PanelGrupoProps {
+  readonly grupo: GrupoAiu;
+  readonly editable: boolean;
+  readonly onFijar: (habilitado: boolean) => void;
+  readonly onPct: (b: BloqueAiu, campo: 'pctAdministracion' | 'pctUtilidad', texto: string) => void;
+}
+
+/** Panel de un grupo: «¿Este grupo tiene A&U?» y, si aplica, porcentajes por Subgrupo + Clasificación. */
+function PanelGrupo({ grupo, editable, onFijar, onPct }: PanelGrupoProps) {
+  const nombre = grupo.grupo || SIN_GRUPO;
+  const conSubgrupo = grupo.bloques.some((b) => b.subgrupoEtiqueta !== '');
+  return (
+    <div className="grupo-aiu" role="tabpanel" aria-label={nombre}>
+      <div className="grupo-aiu__cabecera">
+        <div>
+          <h3 className="grupo-aiu__nombre">{nombre}</h3>
+          <span className="ayuda">Costo directo del grupo: {moneda(grupo.costoDirecto)}</span>
+        </div>
+        <div className="segmentado" role="radiogroup" aria-label={`¿El grupo ${nombre} tiene administración y utilidad?`} data-guia="interruptor-grupo">
+          <span className="segmentado__pregunta">¿Este grupo tiene administración y utilidad?</span>
+          <label className={grupo.habilitado ? 'segmentado__opcion segmentado__opcion--activa' : 'segmentado__opcion'}>
+            <input type="radio" name={`aiu-grupo-${nombre}`} disabled={!editable} checked={grupo.habilitado} onChange={() => onFijar(true)} />
+            Sí
+          </label>
+          <label className={grupo.habilitado ? 'segmentado__opcion' : 'segmentado__opcion segmentado__opcion--activa'}>
+            <input type="radio" name={`aiu-grupo-${nombre}`} disabled={!editable} checked={!grupo.habilitado} onChange={() => onFijar(false)} />
+            No
+          </label>
+        </div>
+      </div>
+      {grupo.habilitado ? (
+        <div className="tabla-contenedor" data-guia="tabla-aiu">
+          <table className="tabla tabla--centrada">
+            <thead>
+              <tr>
+                {conSubgrupo && <th>Subgrupo</th>}
+                <th>Clasificación</th>
+                <th>Costo directo</th>
+                <th>% administración</th>
+                <th>% utilidad</th>
+                <th>Administración</th>
+                <th>Utilidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {grupo.bloques.map((b) => (
+                <tr key={b.clave}>
+                  {conSubgrupo && <td>{b.subgrupoEtiqueta || '—'}</td>}
+                  <td>{b.clasificacion}</td>
+                  <td className="num">{moneda(b.costoDirecto)}</td>
+                  <td>
+                    <input type="number" min={0} max={100} step="0.01" aria-label={`% administración ${b.clave}`} disabled={!editable} value={pctTexto(b.config.pctAdministracion)} onChange={(e) => onPct(b, 'pctAdministracion', e.target.value)} />
+                  </td>
+                  <td>
+                    <input type="number" min={0} max={100} step="0.01" aria-label={`% utilidad ${b.clave}`} disabled={!editable} value={pctTexto(b.config.pctUtilidad)} onChange={(e) => onPct(b, 'pctUtilidad', e.target.value)} />
+                  </td>
+                  <td className="num">{moneda(b.administracion)}</td>
+                  <td className="num">{moneda(b.utilidad)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="grupo-aiu__todo-costo">Los ítems de este grupo se presupuestan a todo costo: no se calcula administración ni utilidad.</p>
+      )}
+    </div>
   );
 }
