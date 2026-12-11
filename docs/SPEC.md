@@ -151,7 +151,9 @@ Fuente externa · Consulta mercado · Precio referente unitario · Valor total �
 - Columna Acciones: Editar; para BIN etiqueta **«Tipo BIN — No aplica APU»** (#1084477).
 - Selección múltiple → botón «Eliminar seleccionados» visible solo con selección y
   confirmación (#930449 C7).
-- Indicador «Presupuesto estimado» = Costo directo (#1101667 C2).
+- Indicador «Presupuesto estimado» = valor total del proceso: costo directo + administración +
+  utilidad de los grupos con A&U (§7); el reajuste solo se reporta. Con A&U muestra «Incluye A&U» y
+  el desglose al pasar el cursor. El % de participación de la grilla sigue sobre el costo directo.
 - Recalculo inmediato sin recargar (#930449 C5, #908330 C5).
 
 ### 6.2 Modal Agregar / Editar ítem (#908328, #1094478, #1058847, #1054587)

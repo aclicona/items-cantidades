@@ -181,15 +181,18 @@ interface BarraEstadoProps {
 export function BarraEstado({ ocultarInstrucciones = false, onAyuda }: BarraEstadoProps) {
   const { estado } = useProceso();
   const [modal, setModal] = useState<'instrucciones' | 'historial' | null>(null);
-  const { costoDirecto } = calcularTotales(estado.items, estado.aiu);
+  const totales = calcularTotales(estado.items, estado.aiu);
+  const conAiu = totales.administracion + totales.utilidad > 0;
+  const desglose = `Costo directo COP ${ENTERO.format(totales.costoDirecto)} + administración COP ${ENTERO.format(totales.administracion)} + utilidad COP ${ENTERO.format(totales.utilidad)}`;
 
   return (
     <section className="barra-estado" data-guia="estado">
       <h2 className="barra-estado__titulo">Estado del documento</h2>
       <EstadoIndicador valor={estado.estado} />
-      <dl className="barra-estado__presupuesto">
+      <dl className="barra-estado__presupuesto" title={conAiu ? desglose : undefined}>
         <dt>Presupuesto estimado</dt>
-        <dd>COP {ENTERO.format(costoDirecto)}</dd>
+        <dd>COP {ENTERO.format(totales.valorTotalProceso)}</dd>
+        {conAiu && <dd className="barra-estado__desglose">Incluye A&amp;U</dd>}
       </dl>
       <div className="barra-estado__acciones">
         {!ocultarInstrucciones && (

@@ -122,6 +122,25 @@ describe('calcularTotales (C3, C7)', () => {
   });
 });
 
+describe('presupuesto estimado de la barra de estado = valor total del proceso', () => {
+  const norte = crearItem({ grupo: 'ZONA NORTE', valorConsultaMercado: 1000, cantidad: 10 });
+  const sur = crearItem({ grupo: 'ZONA SUR', valorConsultaMercado: 2000, cantidad: 5 });
+
+  test('sin administración y utilidad es el costo directo', () => {
+    expect(calcularTotales([norte, sur], {}).valorTotalProceso).toBe(20000);
+  });
+
+  test('suma la administración y utilidad solo de los grupos con A&U', () => {
+    const aiu = { [claveAiu(norte)]: { modalidad: 'AIU' as const, pctAdministracion: 0.1, pctUtilidad: 0.05 } };
+    expect(calcularTotales([norte, sur], aiu).valorTotalProceso).toBe(21500);
+  });
+
+  test('un grupo a todo costo no suma aunque conserve porcentajes', () => {
+    const aiu = { [claveAiu(norte)]: { modalidad: 'TODO_COSTO' as const, pctAdministracion: 0.1, pctUtilidad: 0.05 } };
+    expect(calcularTotales([norte, sur], aiu).valorTotalProceso).toBe(20000);
+  });
+});
+
 describe('normalizarSubgrupo y parsearPorcentaje (C9, C10)', () => {
   test('normaliza mayúsculas y espacios', () => {
     expect(normalizarSubgrupo('  Obra   CIVIL ')).toBe('obra civil');

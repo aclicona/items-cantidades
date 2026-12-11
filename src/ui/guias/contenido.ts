@@ -15,7 +15,7 @@ export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
     {
       objetivo: 'estado',
       titulo: 'Estado y presupuesto',
-      texto: 'Aquí ve el estado del documento y el presupuesto estimado, que se recalcula con cada ítem. «Historial» muestra las revisiones y «Ayuda» repite esta guía.',
+      texto: 'Aquí ve el estado del documento y el presupuesto estimado (costo directo más administración y utilidad), que se recalcula con cada cambio. «Historial» muestra las revisiones y «Ayuda» repite esta guía.',
     },
     {
       objetivo: 'stepper',
