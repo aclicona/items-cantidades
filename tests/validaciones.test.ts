@@ -2,6 +2,7 @@ import {
   determinarMetodologia,
   validarContinuidad,
   validarItem,
+  validarItemDetallado,
   validarSubgrupos,
 } from '../src/domain/validaciones';
 import type { Apu, DatosProceso } from '../src/domain/types';
@@ -138,8 +139,8 @@ describe('validarContinuidad', () => {
     expect(r.aprobado).toBe(false);
   });
 
-  test('metodología B aprobada cuando todos los SER tienen APU seleccionado', () => {
-    const item = crearItem({ codigo: 408493, apuSeleccionadoId: GENERICO.id });
+  test('metodología B aprobada cuando todos los SER tienen APU seleccionado y su valor como precio referente', () => {
+    const item = crearItem({ codigo: 408493, apuSeleccionadoId: GENERICO.id, valorApuGenerico: GENERICO.valor, fuentePrecio: 'APU_GENERICO' });
     const r = validarContinuidad([item], DATOS_BASE, apusDe({ 408493: [GENERICO] }));
     expect(r.aprobado).toBe(true);
   });
@@ -187,7 +188,7 @@ describe('validarContinuidad — qué ítems exigen APU homologado (documentaci�
   });
 
   test('tracto sucesivo (C): Pareto con homologado y genérico disponibles y el homologado seleccionado cumple', () => {
-    const pareto = crearItem({ codigo: 1, valorConsultaMercado: 100_000, apuSeleccionadoId: HOMOLOGADO.id });
+    const pareto = crearItem({ codigo: 1, apuSeleccionadoId: HOMOLOGADO.id, valorApuHomologado: 100_000, fuentePrecio: 'APU_HOMOLOGADO' });
     const r = validarContinuidad([pareto], TRACTO, apusDe({ 1: [GENERICO, HOMOLOGADO] }));
     expect(r.aprobado).toBe(true);
   });
@@ -233,6 +234,99 @@ describe('validarContinuidad — qué ítems exigen APU homologado (documentaci�
     expect(codigos(r, 'D_HISTORICO')).toEqual([1]);
     expect(codigos(r, 'D_VALOR_APU')).toEqual([]);
     expect(codigos(r, 'SELECCION_APU')).toEqual([]);
+  });
+});
+
+/** HU #984743 C1-C3 y HU #1060517 C1: en procesos que aplican APU (sin renovación), el precio referente de
+ *  obra o servicio es el valor del APU que le corresponde. Bug #1101408: la renovación usa D-Histórico. */
+describe('validarContinuidad — el precio referente proviene del APU', () => {
+  const apusDe = (mapa: Record<number, Apu[]>) => (codigo: number) => mapa[codigo] ?? [];
+  const TRACTO: DatosProceso = { ...DATOS_BASE, tractoSucesivo: true };
+  const codigos = (r: ReturnType<typeof validarContinuidad>, codigo: string) =>
+    r.resultados.find((x) => x.codigo === codigo)?.items.map((i) => i.codigo);
+
+  test('tracto sucesivo: APU homologado seleccionado con «investigación del mercado» como precio no permite continuar', () => {
+    const item = crearItem({ codigo: 1, apuSeleccionadoId: HOMOLOGADO.id, valorApuHomologado: 1000, valorConsultaMercado: 950 });
+    const r = validarContinuidad([item], TRACTO, apusDe({ 1: [HOMOLOGADO] }));
+    expect(codigos(r, 'PRECIO_APU')).toEqual([1]);
+    expect(r.aprobado).toBe(false);
+  });
+
+  test('instalación única: también exige el valor del APU y que coincida con el tipo de APU elegido', () => {
+    const mercado = crearItem({ codigo: 1, apuSeleccionadoId: GENERICO.id, valorApuGenerico: 900 });
+    const cruzado = crearItem({ codigo: 2, apuSeleccionadoId: GENERICO.id, valorApuGenerico: 900, valorApuHomologado: 900, fuentePrecio: 'APU_HOMOLOGADO' });
+    const correcto = crearItem({ codigo: 3, apuSeleccionadoId: GENERICO.id, valorApuGenerico: 900, fuentePrecio: 'APU_GENERICO' });
+    const r = validarContinuidad([mercado, cruzado, correcto], DATOS_BASE, apusDe({ 1: [GENERICO], 2: [GENERICO], 3: [GENERICO] }));
+    expect(codigos(r, 'PRECIO_APU')).toEqual([1, 2]);
+    const texto = r.resultados.find((x) => x.codigo === 'PRECIO_APU');
+    expect(`${texto?.titulo} ${texto?.detalle}`).toContain('APU');
+  });
+
+  test('un ítem sin APU seleccionado se reporta una sola vez, en la selección de APU', () => {
+    const item = crearItem({ codigo: 1 });
+    const r = validarContinuidad([item], DATOS_BASE, apusDe({ 1: [GENERICO] }));
+    expect(codigos(r, 'SELECCION_APU')).toEqual([1]);
+    expect(codigos(r, 'PRECIO_APU')).toEqual([]);
+  });
+
+  test('renovación y categoría sin APU no aplican esta regla; los bienes nunca', () => {
+    const item = crearItem({ codigo: 1, apuSeleccionadoId: HOMOLOGADO.id, valorApuHomologado: 1000, fuentePrecio: 'OTRAS_FUENTES_INTERNAS', valorOtrasFuentesInternas: 800 });
+    const renovacion = validarContinuidad([item], { ...DATOS_BASE, tipoSolicitud: 'RENOVACION' }, apusDe({ 1: [HOMOLOGADO] }));
+    expect(codigos(renovacion, 'PRECIO_APU')).toBeUndefined();
+    expect(renovacion.aprobado).toBe(true);
+    const sinApu = validarContinuidad([item], { ...DATOS_BASE, categoriaAplicaApu: false }, apusDe({ 1: [HOMOLOGADO] }));
+    expect(codigos(sinApu, 'PRECIO_APU')).toBeUndefined();
+    const bin = crearItem({ codigo: 2, clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES', valorAplicativoBienes: 5 });
+    expect(codigos(validarContinuidad([bin], DATOS_BASE, apusDe({})), 'PRECIO_APU')).toEqual([]);
+  });
+});
+
+describe('validarContinuidad — solicitudes de homologación pendientes (HU #1059057 C3, HU #1084527 C7)', () => {
+  const apusDe = (mapa: Record<number, Apu[]>) => (codigo: number) => mapa[codigo] ?? [];
+  const TRACTO: DatosProceso = { ...DATOS_BASE, tractoSucesivo: true };
+  const codigos = (r: ReturnType<typeof validarContinuidad>, codigo: string) =>
+    r.resultados.find((x) => x.codigo === codigo)?.items.map((i) => i.codigo);
+  const pareto = crearItem({ codigo: 1, apuSeleccionadoId: GENERICO.id, valorApuGenerico: 100_000, fuentePrecio: 'APU_GENERICO' });
+
+  test('el ítem del Pareto con solicitud pendiente pasa a «en espera» y sigue bloqueando el paso 2', () => {
+    const r = validarContinuidad([pareto], TRACTO, apusDe({ 1: [GENERICO] }), new Set([1]));
+    expect(codigos(r, 'C_PARETO')).toEqual([]);
+    expect(codigos(r, 'C_PARETO_PENDIENTE')).toEqual([1]);
+    expect(r.resultados.find((x) => x.codigo === 'C_PARETO_PENDIENTE')?.detalle).toContain('equipo GIP');
+    expect(r.aprobado).toBe(false);
+  });
+
+  test('sin solicitudes pendientes la validación de espera se cumple', () => {
+    const r = validarContinuidad([pareto], TRACTO, apusDe({ 1: [GENERICO] }));
+    expect(codigos(r, 'C_PARETO')).toEqual([1]);
+    expect(r.resultados.find((x) => x.codigo === 'C_PARETO_PENDIENTE')?.cumple).toBe(true);
+  });
+
+  test('una vez homologado y aplicado al ítem, el proceso puede continuar', () => {
+    const homologado: Apu = { id: 'APU-HOMOLOGADO-1-GIP01', tipo: 'HOMOLOGADO', valor: 100_000 };
+    const actualizado = { ...pareto, apuSeleccionadoId: homologado.id, valorApuGenerico: null, valorApuHomologado: 100_000, fuentePrecio: 'APU_HOMOLOGADO' as const };
+    expect(validarContinuidad([actualizado], TRACTO, apusDe({ 1: [homologado] })).aprobado).toBe(true);
+  });
+});
+
+describe('validarItemDetallado — fuentes de precio permitidas en el modal', () => {
+  const opciones = (metodologia: 'A' | 'B' | 'C' | 'D') => ({ apus: [HOMOLOGADO], manual: { metodologia } });
+  const base = { apuSeleccionadoId: HOMOLOGADO.id, valorApuHomologado: 1000, observaciones: 'Fuente documentada' };
+
+  test('en tracto sucesivo rechaza «investigación del mercado» para obra o servicio con APU', () => {
+    const errores = validarItemDetallado(crearItem({ ...base, valorConsultaMercado: 900 }), [], opciones('C'));
+    expect(errores).toContainEqual({ campo: 'fuentePrecio', mensaje: expect.stringContaining('valor de su APU') });
+  });
+
+  test('en renovación acepta «Otras fuentes internas» y rechaza la fuente externa', () => {
+    const interna = crearItem({ ...base, fuentePrecio: 'OTRAS_FUENTES_INTERNAS', valorOtrasFuentesInternas: 800 });
+    expect(validarItemDetallado(interna, [], opciones('D'))).toEqual([]);
+    const externa = crearItem({ ...base, fuentePrecio: 'FUENTE_EXTERNA', valorFuenteExterna: 800 });
+    expect(validarItemDetallado(externa, [], opciones('D')).map((e) => e.campo)).toContain('fuentePrecio');
+  });
+
+  test('sin APU en la categoría acepta cualquier fuente con valor', () => {
+    expect(validarItemDetallado(crearItem({ ...base, valorConsultaMercado: 900 }), [], opciones('A'))).toEqual([]);
   });
 });
 

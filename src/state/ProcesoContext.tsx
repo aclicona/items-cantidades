@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { apusVigentes } from '../domain/homologacion';
 import type { Apu, Articulo, EstadoProceso } from '../domain/types';
 import { DATOS_DEMO, estadoInicial, type CatalogoRepository, type ProcesoRepository } from '../data/repositorio';
 import { esEditable, reducer, type Accion } from './reducer';
@@ -88,8 +89,14 @@ export function ProcesoProvider({ procesos, catalogo, children }: Props) {
     return () => clearTimeout(t);
   }, [estado, procesos]);
 
-  const buscarArticulo = useCallback((codigo: number) => articulos.get(codigo) ?? null, [articulos]);
-  const apusDe = useCallback((codigo: number) => articulos.get(codigo)?.apus ?? [], [articulos]);
+  // Catálogo vigente: incluye los APU homologados por el equipo GIP e inactiva los genéricos homologados.
+  const solicitudes = estado.solicitudesHomologacion;
+  const vigentes = useMemo<ReadonlyMap<number, Articulo>>(() => {
+    if (!solicitudes?.some((s) => s.estado === 'ATENDIDA')) return articulos;
+    return new Map([...articulos].map(([codigo, a]) => [codigo, { ...a, apus: apusVigentes(codigo, a.apus, solicitudes) }]));
+  }, [articulos, solicitudes]);
+  const buscarArticulo = useCallback((codigo: number) => vigentes.get(codigo) ?? null, [vigentes]);
+  const apusDe = useCallback((codigo: number) => vigentes.get(codigo)?.apus ?? [], [vigentes]);
 
   const reiniciar = useCallback(async () => {
     await procesos.eliminar(estado.datos.crw);

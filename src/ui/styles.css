@@ -328,6 +328,7 @@ h2, h3 { margin: 0; }
 .insignia--citrico { background: var(--verde-citrico); color: #1d3d1d; }
 .insignia--naranja { background: #ffe7c2; color: #8a5a00; }
 .insignia--roja { background: #fbc8cc; color: #c50f1f; }
+.insignia--ambar { background: var(--ambar-claro); color: #7a4a00; border: 1px dashed #d58a00; }
 .insignia--pareto { min-width: 0; margin-left: 8px; padding: 2px 8px; background: #c8ec8f; color: #285c00; }
 .precio-celda { display: grid; }
 .precio-celda small { color: var(--texto-suave); }
@@ -511,6 +512,10 @@ html:has(.app--compacta) { scroll-padding-top: 215px; }
 .problema__titulo { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; color: var(--texto); }
 .problema__conteo { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--naranja); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 .problema__accion { margin: 0; font-size: 14px; color: var(--texto-suave); }
+.problema__boton { margin-top: 10px; }
+.problema--espera { background: #f6f6f7; border-color: #dcdcdf; border-left-color: #a1a1a5; }
+.problema--espera .problema__icono { color: #6b6b70; }
+.problema--espera:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
 .problema__items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .ficha-item { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 10px; border: 1px solid var(--divisor); border-radius: 999px; background: #fff; color: var(--verde); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .ficha-item span { color: var(--texto-suave); font-weight: 400; }

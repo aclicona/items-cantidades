@@ -36,6 +36,12 @@ describe('archivos de pruebas/carga-masiva', () => {
     if (caso.esperado.aprobarPaso1 !== undefined) {
       expect(validarContinuidad(resultado.validos, DATOS_DEMO, apusDe).aprobado).toBe(caso.esperado.aprobarPaso1);
     }
+    if (caso.esperado.paretoSinHomologado !== undefined) {
+      const tracto = validarContinuidad(resultado.validos, { ...DATOS_DEMO, tractoSucesivo: true }, apusDe);
+      const solicitar = tracto.resultados.find((r) => r.codigo === 'C_PARETO')?.items.map((i) => i.codigo);
+      expect(solicitar).toEqual(caso.esperado.paretoSinHomologado);
+      expect(tracto.resultados.filter((r) => !r.cumple).map((r) => r.codigo)).toEqual(['C_PARETO']);
+    }
     if (caso.esperado.gruposConAiu !== undefined) {
       const estado = reducer(estadoInicial(), { type: 'ANEXAR_ITEMS', items: resultado.validos });
       const conAiu = resumirGruposAiu(calcularAiu(estado.items, estado.aiu)).filter((g) => g.habilitado).map((g) => g.grupo);

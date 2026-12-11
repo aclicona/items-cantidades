@@ -39,6 +39,18 @@ describe('ProcesoLocalStorage', () => {
     await expect(repo.cargar('X')).rejects.toBeInstanceOf(ErrorRepositorio);
     almacen.datos.set('genia-items-cantidades:Y', JSON.stringify({ foo: 1 }));
     await expect(repo.cargar('Y')).rejects.toThrow('no tienen el formato esperado');
+    almacen.datos.set('genia-items-cantidades:Z', JSON.stringify({ ...estadoInicial(), solicitudesHomologacion: 'x' }));
+    await expect(repo.cargar('Z')).rejects.toThrow('no tienen el formato esperado');
+    almacen.datos.set('genia-items-cantidades:W', JSON.stringify({ ...estadoInicial(), solicitudesHomologacion: [{}] }));
+    await expect(repo.cargar('W')).rejects.toThrow('no tienen el formato esperado');
+  });
+
+  test('carga procesos guardados antes de existir las solicitudes de homologación', async () => {
+    const almacen = almacenEnMemoria();
+    const repo = new ProcesoLocalStorage(almacen);
+    const { solicitudesHomologacion: _omitido, ...anterior } = { ...estadoInicial(), solicitudesHomologacion: [] };
+    almacen.datos.set('genia-items-cantidades:CRW000123', JSON.stringify(anterior));
+    expect((await repo.cargar('CRW000123'))?.solicitudesHomologacion).toBeUndefined();
   });
 
   test('envuelve errores del almacenamiento (p. ej. cuota excedida)', async () => {

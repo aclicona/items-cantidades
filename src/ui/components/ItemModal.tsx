@@ -1,8 +1,9 @@
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { valorTotalItem } from '../../domain/calculos';
+import { FUENTES_APU, fuenteDeApu, fuentesDisponibles, fuentesPermitidas } from '../../domain/fuentes';
 import type { Apu, Articulo, FuentePrecio, Item, TipoApu } from '../../domain/types';
-import { ETIQUETA_FUENTE, FUENTES_V2 } from '../../domain/types';
+import { ETIQUETA_FUENTE } from '../../domain/types';
 import { determinarMetodologia, MSG_PRIORIDAD_HOMOLOGADO, validarItemDetallado, type CampoItem, type ErrorItem } from '../../domain/validaciones';
 import { useProceso } from '../../state/ProcesoContext';
 import { leerNumero, moneda, nuevoId, porcentaje } from '../format';
@@ -12,7 +13,6 @@ import { SeleccionarApuModal } from './SeleccionarApuModal';
 import { useToasts } from './Toasts';
 
 const MONEDAS = ['COP', 'USD', 'EUR'] as const;
-const FUENTES_APU: readonly FuentePrecio[] = ['APU_HOMOLOGADO', 'APU_GENERICO'];
 
 interface Borrador {
   readonly codigo: string;
@@ -164,8 +164,14 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
   };
 
   const esBin = articulo?.clasificacion === 'BIN';
-  const fuentes = FUENTES_V2.filter((f) => (esBin ? !FUENTES_APU.includes(f) : f !== 'APLICATIVO_BIENES'));
-  const vista = useMemo(() => (articulo ? aItem(b, articulo, item?.id ?? 'vista', item) : null), [b, articulo, item]);
+  const tieneApus = (articulo?.apus.length ?? 0) > 0;
+  // Opciones del precio referente: permitidas en el proceso y con valor diligenciado. Si la fuente
+  // elegida deja de estar disponible (p. ej. se borra su valor), el ítem queda sin fuente.
+  const valores = useMemo(() => (articulo ? aItem(b, articulo, item?.id ?? 'vista', item) : null), [b, articulo, item]);
+  const fuentes = valores ? fuentesDisponibles(valores, metodologia, tieneApus) : [];
+  const fuenteVigente: FuentePrecio | '' = b.fuentePrecio !== '' && fuentes.includes(b.fuentePrecio) ? b.fuentePrecio : '';
+  const fuenteDescartada = b.fuentePrecio !== '' && fuenteVigente === '' ? b.fuentePrecio : null;
+  const vista = useMemo(() => (valores ? { ...valores, fuentePrecio: fuenteVigente === '' ? null : fuenteVigente } : null), [valores, fuenteVigente]);
   const participacion = useMemo(() => {
     if (!vista) return null;
     const otros = estado.items.filter((i) => i.id !== vista.id).reduce((s, i) => s + valorTotalItem(i), 0);
@@ -178,13 +184,13 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
       toasts.error(MSG_PRIORIDAD_HOMOLOGADO);
       return;
     }
-    const fuenteApu: FuentePrecio = apu.tipo === 'HOMOLOGADO' ? 'APU_HOMOLOGADO' : 'APU_GENERICO';
-    setB((prev) => ({
-      ...prev,
-      apuSeleccionadoId: apu.id,
-      // Mejora UX: al elegir un APU, la fuente del precio pasa a ese APU si no había otra fuente elegida.
-      fuentePrecio: prev.fuentePrecio === '' || FUENTES_APU.includes(prev.fuentePrecio) ? fuenteApu : prev.fuentePrecio,
-    }));
+    const permitidas = fuentesPermitidas(articulo?.clasificacion ?? 'SER', metodologia, true);
+    setB((prev) => {
+      // El precio pasa al valor del APU elegido, salvo otra fuente que el proceso admita (p. ej. en renovación).
+      const conservar = prev.fuentePrecio !== '' && !FUENTES_APU.includes(prev.fuentePrecio) && permitidas.includes(prev.fuentePrecio);
+      return { ...prev, apuSeleccionadoId: apu.id, fuentePrecio: conservar ? prev.fuentePrecio : fuenteDeApu(apu.tipo) };
+    });
+    limpiarError('fuentePrecio');
     setSelectorApu(null);
     limpiarError('apu');
   };
@@ -194,7 +200,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
       setErrorCodigo(b.codigo.trim() === '' ? 'Ingrese el código del ítem y presione Enter para buscarlo' : 'Busque un código válido del catálogo (presione Enter)');
       return;
     }
-    const nuevo = aItem(b, articulo, item?.id ?? nuevoId(), item);
+    const nuevo = aItem({ ...b, fuentePrecio: fuenteVigente }, articulo, item?.id ?? nuevoId(), item);
     const encontrados = validarItemDetallado(nuevo, estado.items, { apus: articulo.apus, manual: { metodologia } });
     setErrores(encontrados);
     if (encontrados.length > 0) {
@@ -207,7 +213,14 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
     }
     onGuardar(nuevo);
   };
-  const apuObligatorio = metodologia !== 'A' && !esBin && (articulo?.apus.length ?? 0) > 0;
+  const apuObligatorio = metodologia !== 'A' && !esBin && tieneApus;
+  const motivoDescarte =
+    fuenteDescartada === null
+      ? null
+      : fuentesPermitidas(articulo?.clasificacion ?? 'SER', metodologia, tieneApus).includes(fuenteDescartada)
+        ? 'su campo no tiene valor'
+        : 'no se admite como precio de este ítem en este proceso';
+  const textoSinOpciones = apuObligatorio && b.apuSeleccionadoId === null ? 'Seleccione primero el APU' : 'Diligencie un valor de referencia';
 
   const celdaApu = (tipo: TipoApu) => {
     if (!articulo) return null;
@@ -376,7 +389,15 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
             <h3 className="subtitulo">Valores de referencia</h3>
             {apuObligatorio && (
               <Nota tipo="info">
-                En este proceso, los ítems de obra o servicio con APU disponible deben tener uno seleccionado.
+                {metodologia === 'D' ? (
+                  <>
+                    En una renovación, los ítems de obra o servicio deben tener un APU seleccionado y usar <strong>«Otras fuentes internas»</strong> (valor del contrato anterior) como precio referente.
+                  </>
+                ) : (
+                  <>
+                    En este proceso, los ítems de obra o servicio deben tener un APU seleccionado y usar <strong>su valor</strong> como precio referente unitario.
+                  </>
+                )}
               </Nota>
             )}
             {!esBin && errorDe('apu')}
@@ -392,14 +413,24 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
                   Precio referente unitario
                   <Obligatorio />
                 </span>
-                <select value={b.fuentePrecio} aria-invalid={invalido('fuentePrecio')} onChange={(e) => cambiar('fuentePrecio', e.target.value as FuentePrecio | '')}>
-                  <option value="">Seleccione la fuente</option>
+                <select
+                  value={fuenteVigente}
+                  aria-invalid={invalido('fuentePrecio')}
+                  aria-describedby={fuenteDescartada ? 'fuente-descartada' : undefined}
+                  onChange={(e) => cambiar('fuentePrecio', e.target.value as FuentePrecio | '')}
+                >
+                  <option value="">{fuentes.length === 0 ? textoSinOpciones : 'Seleccione la fuente'}</option>
                   {fuentes.map((f) => (
                     <option key={f} value={f}>
                       {ETIQUETA_FUENTE[f]}
                     </option>
                   ))}
                 </select>
+                {fuenteDescartada && (
+                  <small className="ayuda" id="fuente-descartada">
+                    «{ETIQUETA_FUENTE[fuenteDescartada]}» no está disponible: {motivoDescarte}.
+                  </small>
+                )}
                 {errorDe('fuentePrecio')}
               </label>
               <div className="campo">

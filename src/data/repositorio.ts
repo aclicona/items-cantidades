@@ -52,6 +52,14 @@ function esItem(valor: unknown): boolean {
   );
 }
 
+/** Forma mínima de una solicitud de homologación guardada (evita fallos con datos corruptos). */
+function esSolicitud(valor: unknown): boolean {
+  if (typeof valor !== 'object' || valor === null) return false;
+  const s = valor as Record<string, unknown>;
+  const apu = s.apuGenerico as Record<string, unknown> | null | undefined;
+  return typeof s.codigo === 'number' && (s.estado === 'PENDIENTE' || s.estado === 'ATENDIDA') && typeof apu?.id === 'string';
+}
+
 function esEstadoProceso(valor: unknown): valor is EstadoProceso {
   if (typeof valor !== 'object' || valor === null) return false;
   const v = valor as Record<string, unknown>;
@@ -65,7 +73,8 @@ function esEstadoProceso(valor: unknown): valor is EstadoProceso {
     v.aiu !== null &&
     (v.items as unknown[]).every(esItem) &&
     Array.isArray(v.adjuntos) &&
-    Array.isArray(v.historial)
+    Array.isArray(v.historial) &&
+    (v.solicitudesHomologacion === undefined || (Array.isArray(v.solicitudesHomologacion) && v.solicitudesHomologacion.every(esSolicitud)))
   );
 }
 

@@ -3,9 +3,12 @@
  * Datos FICTICIOS para el piloto: los códigos coinciden con ejemplos de las HU,
  * pero descripciones, unidades y valores de APU son ilustrativos.
  *
- * Regla del piloto: todo artículo SER tiene al menos un APU homologado y uno genérico,
- * para poder simular el flujo completo (selección, prioridad del homologado, PDF de APU).
- * Los artículos BIN no tienen APU.
+ * Reglas del piloto:
+ * - Todo artículo SER tiene al menos un APU. La mayoría tiene homologado y genérico (selección,
+ *   prioridad del homologado, PDF de APU).
+ * - Los códigos 408531 a 408550 solo tienen APU genérico: en tracto sucesivo, si quedan en el Pareto,
+ *   permiten simular la solicitud de homologación al equipo GIP (HU #1059057).
+ * - Los artículos BIN no tienen APU.
  */
 import type { Apu, Articulo, Clasificacion, TipoApu } from '../domain/types';
 
@@ -58,6 +61,14 @@ const SEMILLA: Semilla[] = [
   [405919, 'Cable de cobre aislado 2 AWG', 'M', 'BIN'],
   [289636, 'Transformador de distribución 75 kVA', 'UN', 'BIN'],
   [288173, 'Poste de concreto 12 m', 'UN', 'BIN'],
+  // Solo APU genérico (sin homologar).
+  [408531, 'Mantenimiento preventivo de subestaciones', 'MES', 'SER', [], [3_850_000]],
+  [408533, 'Operación de planta de tratamiento de agua potable', 'MES', 'SER', [], [5_200_000]],
+  [408536, 'Poda y rocería de servidumbres', 'HA', 'SER', [], [2_850_000]],
+  [408541, 'Lavado y desinfección de tanques de almacenamiento', 'UN', 'SER', [], [1_420_000]],
+  [408544, 'Inspección con cámara de redes de alcantarillado', 'ML', 'SER', [], [18_500]],
+  [408547, 'Calibración de medidores de flujo', 'UN', 'SER', [], [125_000, 131_000]],
+  [408550, 'Vigilancia y monitoreo de obra', 'MES', 'SER', [], [9_600_000]],
 ];
 
 export const CATALOGO_SEMILLA: readonly Articulo[] = SEMILLA.map(([codigo, descripcion, unidadMedida, clasificacion, homologados = [], genericos = []]) => ({

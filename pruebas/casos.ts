@@ -25,6 +25,8 @@ export interface CasoCarga {
     readonly aprobarPaso1?: boolean;
     /** Grupos que quedan con administración y utilidad precargada en el paso 2. */
     readonly gruposConAiu?: readonly string[];
+    /** Con «Tracto sucesivo» activo: códigos del Pareto que deben solicitar homologación al equipo GIP. */
+    readonly paretoSinHomologado?: readonly number[];
   };
 }
 
@@ -51,6 +53,13 @@ const fila = (codigo: number | string, grupo: string, subgrupo: string, cantidad
 const homologado = (gip?: string, extra: Extra = {}): Extra => ({
   'Precio referente unitario': FUENTE.homologado,
   ...(gip ? { 'Código GIP APU Homologado': gip } : {}),
+  ...extra,
+});
+
+/** Precio desde el APU genérico (el valor se toma del catálogo; con GIP, de ese APU). */
+const generico = (gip?: string, extra: Extra = {}): Extra => ({
+  'Precio referente unitario': FUENTE.generico,
+  ...(gip ? { 'Código GIP APU Genérico': gip } : {}),
   ...extra,
 });
 
@@ -210,4 +219,36 @@ const CASO_VOLUMEN: CasoCarga = {
   esperado: { cargados: FRENTES * 20, errores: [], aprobarPaso1: true },
 };
 
-export const CASOS: readonly CasoCarga[] = [CASO_VALIDO, CASO_ERRORES, CASO_GIP, CASO_SUBGRUPOS, CASO_AIU, CASO_MONEDA, CASO_VOLUMEN];
+const CASO_SOLO_GENERICO: CasoCarga = {
+  archivo: '08-solo-apu-generico.xlsx',
+  titulo: 'Ítems que solo tienen APU genérico (tracto sucesivo y homologación)',
+  objetivo:
+    'Sin tracto sucesivo aprueba el paso 1. Con «Tracto sucesivo» activo, 408531 y 408533 quedan en el Pareto sin APU homologado y ofrecen «Solicitar homologación al equipo GIP»; los demás genéricos están fuera del Pareto y cumplen.',
+  filas: [
+    fila(408531, 'ZONA ORIENTE', 'Mantenimiento', 12, generico()),
+    fila(408533, 'ZONA ORIENTE', 'Mantenimiento', 6, generico('APU-GENERICO-408533-01')),
+    fila(408536, 'ZONA ORIENTE', 'Mantenimiento', 4, generico()),
+    fila(408541, 'ZONA ORIENTE', 'Mantenimiento', 3, generico()),
+    fila(408547, 'ZONA ORIENTE', 'Mantenimiento', 10, generico('APU-GENERICO-408547-02')),
+    fila(408544, 'ZONA ORIENTE', 'Mantenimiento', 200, homologado()),
+    fila(408493, 'ZONA SUR', '', 1, homologado('APU-HOMOLOGADO-408493-01')),
+    fila(408449, 'ZONA SUR', '', 20, bienes(300_000)),
+  ],
+  esperado: {
+    cargados: 7,
+    errores: [{ fila: 7, contiene: 'debe tener un valor' }],
+    aprobarPaso1: true,
+    paretoSinHomologado: [408531, 408533],
+  },
+};
+
+export const CASOS: readonly CasoCarga[] = [
+  CASO_VALIDO,
+  CASO_ERRORES,
+  CASO_GIP,
+  CASO_SUBGRUPOS,
+  CASO_AIU,
+  CASO_MONEDA,
+  CASO_VOLUMEN,
+  CASO_SOLO_GENERICO,
+];

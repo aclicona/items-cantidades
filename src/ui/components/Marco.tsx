@@ -25,9 +25,11 @@ import {
 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { calcularTotales } from '../../domain/calculos';
+import { codigosPendientes } from '../../domain/homologacion';
 import type { TipoSolicitud } from '../../domain/types';
 import { determinarMetodologia } from '../../domain/validaciones';
 import { useProceso, type Rol } from '../../state/ProcesoContext';
+import { useToasts } from './Toasts';
 import { esEditable } from '../../state/reducer';
 import { moneda } from '../format';
 import { EstadoIndicador } from './EstadoIndicador';
@@ -96,8 +98,15 @@ function Dato({ icono, etiqueta, children }: { readonly icono: ReactNode; readon
 
 export function PanelInformacion({ onReactivarAyudas }: { readonly onReactivarAyudas: () => void }) {
   const { estado, dispatch, reiniciar } = useProceso();
+  const toasts = useToasts();
   const [confirmar, setConfirmar] = useState(false);
   const d = estado.datos;
+  const pendientes = codigosPendientes(estado.solicitudesHomologacion).size;
+  // HU #1059057 C5-C7: el equipo GIP homologa y se notifica al requeridor (en el piloto, con un aviso).
+  const simularRespuestaGip = () => {
+    dispatch({ type: 'ATENDER_HOMOLOGACIONES', fecha: new Date().toISOString() });
+    toasts.exito(`El APU solicitado ha sido homologado por el equipo GIP. Ya puede continuar con el módulo de Ítems y Cantidades del proceso ${d.crw}.`);
+  };
   const bloqueado = !esEditable(estado.estado);
   const fuera = 'Fuera del alcance del piloto';
 
@@ -143,6 +152,18 @@ export function PanelInformacion({ onReactivarAyudas }: { readonly onReactivarAy
           La categoría aplica elaboración de APU
         </label>
         <p className="ayuda">Metodología de validación: <strong>Tipo {determinarMetodologia(d)}</strong></p>
+        <p className="ayuda">
+          Solicitudes de homologación pendientes: <strong>{pendientes}</strong>
+        </p>
+        <button
+          type="button"
+          className="boton boton--secundario boton--bloque"
+          disabled={bloqueado || pendientes === 0}
+          title={bloqueado ? 'Disponible con el módulo en edición' : undefined}
+          onClick={simularRespuestaGip}
+        >
+          Simular respuesta del equipo GIP
+        </button>
         <button type="button" className="boton boton--secundario boton--bloque" onClick={() => setConfirmar(true)}>
           Reiniciar proceso de demostración
         </button>

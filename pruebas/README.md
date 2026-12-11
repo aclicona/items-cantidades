@@ -3,8 +3,13 @@
 Material para recorrer el piloto de punta a punta con datos del catálogo de demostración
 (`src/data/catalogo.ts`). El proceso de demostración (CRW000123) aplica APU y es una nueva necesidad
 sin tracto sucesivo → **metodología B**: todos los ítems de obra o servicio (SER) deben tener APU
-seleccionado. Todos los SER del catálogo tienen APU homologado y genérico; los BIN no tienen APU.
-La metodología se cambia en el panel izquierdo, sección «Parámetros de simulación (piloto)».
+seleccionado y su valor como precio referente. La mayoría de los SER del catálogo tienen APU homologado
+y genérico; los códigos **408531 a 408550 solo tienen APU genérico** (para simular la homologación);
+los BIN no tienen APU. La metodología se cambia en el panel izquierdo, sección «Parámetros de
+simulación (piloto)».
+
+El desplegable «Precio referente unitario» solo ofrece las fuentes permitidas en el proceso y que
+tienen valor. Con APU (sin renovación), un SER solo admite el valor de su APU seleccionado.
 
 ## 1. Escenarios para «Agregar ítem» (manual)
 
@@ -27,6 +32,10 @@ Todos los campos con `*` son obligatorios, incluidas las **Observaciones**.
 - Repetir E1 (408493 en `ZONA CENTRO`) → «El ítem 408493 ya existe en el grupo ZONA CENTRO».
 - Cantidad `0` → «La cantidad debe ser mayor que cero».
 - Un SER sin APU seleccionado → «Seleccione el APU del ítem: en este proceso los ítems de obra o servicio con APU disponible deben tener uno seleccionado».
+- Un SER con APU: el desplegable «Precio referente unitario» muestra «Seleccione primero el APU» hasta elegirlo y
+  luego solo el valor de ese APU. «Fuente externa» o «Investigación del mercado» no aparecen aunque tengan valor
+  (sí con la categoría sin APU, y «Otras fuentes internas» en renovación).
+- Una fuente sin valor (p. ej. «Fuente externa» vacía) no aparece en el desplegable.
 - Observaciones vacías en cualquier ítem → mensaje de campo obligatorio.
 - Cualquier valor con 3 decimales → «admite máximo 2 decimales».
 
@@ -46,6 +55,7 @@ Se cargan desde **Paso 1 → Carga masiva → Cárguela**. La fila 1 es el encab
 | `05-aiu-por-grupo.xlsx` | Porcentajes de A&U en ZONA NORTE y ZONA ORIENTE; ZONA SUR sin porcentajes. | 7 cargados. En el paso 2, ZONA NORTE y ZONA ORIENTE quedan con «A&U» y ZONA SUR con «Todo costo». |
 | `06-moneda-extranjera.xlsx` | USD y EUR con TRM. | 2 cargados. Errores: TRM con 3 decimales (4), moneda `US` (5), USD sin TRM (6). |
 | `07-volumen-500-items.xlsx` | 25 frentes × 20 ítems. | 500 cargados, 0 errores; aprueba el paso 1. Sirve para medir la grilla y el PDF de APU con muchas fichas. |
+| `08-solo-apu-generico.xlsx` | Ítems que solo tienen APU genérico. | 7 cargados y 1 error (fila 7: «Valor APU homologado» en un ítem sin homologado). Sin tracto sucesivo aprueba el paso 1. Con «Tracto sucesivo» activo, 408531 y 408533 (Pareto) piden la homologación; ver sección 3. |
 
 Para repetir una carga, use «Reiniciar proceso de demostración» en el panel izquierdo: las filas ya
 cargadas se reportarían como duplicadas.
@@ -56,3 +66,17 @@ cargadas se reportarían como duplicadas.
 - `npm run pruebas:generar` vuelve a crear los `.xlsx` con la misma plantilla que descarga la app.
 - `tests/pruebas-carga-masiva.test.ts` carga cada archivo con el mismo lector de la app y verifica
   cantidades, filas y mensajes de error; si cambia una regla de validación, la prueba avisa.
+
+## 3. Solicitud de homologación de APU (tracto sucesivo)
+
+1. «Reiniciar proceso de demostración» y, en «Parámetros de simulación (piloto)», active
+   **Tracto sucesivo / recurrente**.
+2. Paso 1 → enlace «cargue datos de ejemplo» del listado vacío (o cargue `08-solo-apu-generico.xlsx`) y pulse **Continuar**.
+3. La ventana «Antes de continuar» muestra «Ítems del Pareto sin APU homologado» con 408531 y 408533,
+   que solo tienen APU genérico. Pulse **Solicitar homologación al equipo GIP**.
+4. Aparece el aviso «Solicitud de homologación enviada al equipo GIP», la ventana pasa a «En espera de la
+   homologación del equipo GIP» y en el listado esos ítems muestran «Pendiente de homologación».
+   «Continuar» sigue bloqueado.
+5. En el panel de simulación, **Simular respuesta del equipo GIP**: se crea el APU homologado
+   (`APU-HOMOLOGADO-408531-GIP01`, mismo valor), el genérico queda inactivo, los ítems pasan a
+   «Homologado» con «Valor APU homologado» y «Continuar» avanza al paso 2.

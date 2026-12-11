@@ -29,7 +29,9 @@ funcional del módulo **Ítems y cantidades (Presupuestación)** de GenIA
 - Integración real con Dataverse, Ariba, ERP, Azure Blob Storage, módulo APU y equipo GIP.
   Se reemplazan por un repositorio local (`localStorage`) y un catálogo semilla.
 - Flujo de aprobadores extra (AdminTRD, #1035986) y revisión en bloque (#1078400).
-- Solicitud de homologación de APU (#1059057): el estado «pendiente» no se emula.
+- Envío real de la solicitud de homologación al buzón del equipo GIP y notificación por correo
+  (#1059057 C2, C5): el piloto registra la solicitud en el proceso y simula la respuesta del equipo GIP
+  con el botón «Simular respuesta del equipo GIP» del panel «Parámetros de simulación (piloto)».
 - Creación/particularización de APU desde la interfaz (#1056825).
 - Envío de estructura a Ariba (#1094485).
 
@@ -127,6 +129,7 @@ Unicidad: **Grupo + Código** (unique together, #908328, #908329).
 | ID | Regla | Origen |
 |---|---|---|
 | C1 | **Precio referente unitario** = valor de la columna de la fuente elegida; `OTRO` ⇒ `valorOtro` | #908326 |
+| C1b | **Fuentes ofrecidas** en el desplegable (`src/domain/fuentes.ts`): solo las permitidas en el proceso **y con valor diligenciado** (> 0; el aplicativo de bienes admite 0). Obra o servicio con APU en procesos B y C: solo «Valor APU homologado» o «Valor APU genéricos», según el APU seleccionado. Renovación (D): además «Otras fuentes internas». Categoría sin APU (A) o artículo sin APU en la base: fuentes internas, externas y de mercado. BIN: aplicativo de bienes y fuentes internas, externas y de mercado, nunca APU | #984743 C1-C2, #998575, #1101408 C1, #1026873, #1084477 C1 |
 | C2 | **Valor total ítem** = TRM × Precio referente unitario × Cantidad, redondeado a 2 decimales | #931463 |
 | C3 | **Costo directo** = Σ Valor total de todos los ítems | #1071439 |
 | C4 | **% participación (grilla)** = Valor total ítem / Costo directo | #930449 |
@@ -256,7 +259,9 @@ con un título en lenguaje del usuario, la acción a seguir y los ítems afectad
 | A — Valor referencia | Precio referente unitario > 0 (ítems BIN con fuente Aplicativo de bienes admiten 0) | todos |
 | B — Todos con APU | Cada ítem tiene ≥ 1 APU disponible en la BD | SER/OBR |
 | Selección APU | Ítem con APU disponibles sin selección, o con genérico seleccionado existiendo un homologado (#1084527 C2) | SER/OBR (B, C, D) |
+| Precio desde el APU | Con APU seleccionado, el precio referente es el valor de ese APU (homologado ⇒ «Valor APU homologado», genérico ⇒ «Valor APU genéricos»). Sin APU seleccionado lo reporta «Selección APU» | SER/OBR (B, C) |
 | C — Pareto homologado | Ítem Pareto sin APU homologado disponible → «Solicitar homologación al equipo GIP» (si el homologado existe pero no está seleccionado, lo reporta «Selección APU») | SER/OBR Pareto |
+| C — En espera de homologación | Ítem Pareto con solicitud de homologación pendiente: «En espera de respuesta del equipo GIP». Bloquea el paso 2 hasta que se homologue (#1059057 C3, #1084527 C7) | SER/OBR Pareto |
 | C — No Pareto con APU | Ítem no Pareto con algún APU disponible (genérico u homologado) | SER/OBR no Pareto |
 | D — Valor APU | Ítem con algún APU disponible en la BD | SER/OBR |
 | D — Histórico | Precio referente unitario = «Otras fuentes internas» (#1084527 C6; ya no se exige el valor histórico) | SER/OBR |
@@ -274,6 +279,22 @@ con un título en lenguaje del usuario, la acción a seguir y los ítems afectad
 
 Cada incumplimiento se presenta como «título + acción + fichas de ítems» (ver `TEXTOS` en
 `src/domain/validaciones.ts`); los códigos A/B/C/D son internos y no se muestran.
+
+**Solicitud de homologación de APU** (`src/domain/homologacion.ts`; HU #1059057, #1084527 C7, #1093825):
+
+1. En tracto sucesivo, la tarjeta «Ítems del Pareto sin APU homologado» de la ventana «Antes de
+   continuar» ofrece «Solicitar homologación al equipo GIP». Se envía desde la misma ventana, sin
+   otra confirmación, con el aviso «Solicitud de homologación enviada al equipo GIP».
+2. Se registra una solicitud por código (`solicitudesHomologacion`: código, APU genérico, fecha,
+   solicitante, estado). Ítems sin APU genérico no generan solicitud.
+3. La ventana se actualiza: los ítems pasan a «Ítems en espera de homologación» y su insignia en la
+   columna Acciones a «Pendiente de homologación». Se puede seguir editando, pero no avanzar.
+4. «Simular respuesta del equipo GIP» (panel de simulación, con el módulo en edición) crea el APU
+   homologado como copia del genérico con su propio código GIP (`APU-HOMOLOGADO-<código>-GIP01`,
+   numerado por artículo), deja inactivo el genérico y
+   pasa los ítems que lo usaban al homologado y a «Valor APU homologado» (#1059057 C7). En el sistema
+   real (#1093826) el correo indica eliminar y volver a agregar el ítem; el piloto lo actualiza solo.
+5. Si se eliminan del listado todos los ítems de un código, su solicitud pendiente se descarta.
 
 ---
 

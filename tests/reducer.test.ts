@@ -227,3 +227,51 @@ describe('VOLVER_A_EDICION (botón «Editar» de la barra de estado)', () => {
     expect(reducer(rechazado, { type: 'VOLVER_A_EDICION', fecha: FECHA })).toBe(rechazado);
   });
 });
+
+describe('Solicitud de homologación de APU (HU #1059057)', () => {
+  const GENERICO = { id: 'APU-GENERICO-408531-01', tipo: 'GENERICO' as const, valor: 3_850_000 };
+  const solicitud = { codigo: 408531, apuGenerico: GENERICO, fecha: FECHA, solicitante: 'Requeridor', estado: 'PENDIENTE' as const };
+  function tractoConGenerico(): EstadoProceso {
+    const base = estadoInicial({ ...estadoInicial().datos, tractoSucesivo: true });
+    const item = crearItem({ id: 'g', codigo: 408531, apuSeleccionadoId: GENERICO.id, valorApuGenerico: GENERICO.valor, fuentePrecio: 'APU_GENERICO' });
+    return reducer(base, { type: 'GUARDAR_ITEM', item });
+  }
+
+  test('SOLICITAR_HOMOLOGACION registra la solicitud una sola vez por código', () => {
+    const s1 = reducer(tractoConGenerico(), { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [solicitud] });
+    expect(s1.solicitudesHomologacion).toEqual([solicitud]);
+    const s2 = reducer(s1, { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [{ ...solicitud, fecha: 'otra' }] });
+    expect(s2.solicitudesHomologacion).toEqual([solicitud]);
+  });
+
+  test('SOLICITAR_HOMOLOGACION no aplica en solo lectura', () => {
+    const enRevision = reducer(tractoConGenerico(), { type: 'ENVIAR_REVISION', fecha: FECHA });
+    expect(reducer(enRevision, { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [solicitud] })).toBe(enRevision);
+  });
+
+  test('ATENDER_HOMOLOGACIONES homologa lo pendiente y actualiza los ítems al APU homologado', () => {
+    const s1 = reducer(tractoConGenerico(), { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [solicitud] });
+    const s2 = reducer(s1, { type: 'ATENDER_HOMOLOGACIONES', fecha: '2026-12-12T09:00:00.000Z' });
+    expect(s2.solicitudesHomologacion?.[0].estado).toBe('ATENDIDA');
+    expect(s2.items[0]).toMatchObject({ apuSeleccionadoId: 'APU-HOMOLOGADO-408531-GIP01', fuentePrecio: 'APU_HOMOLOGADO', valorApuHomologado: GENERICO.valor });
+    expect(reducer(s2, { type: 'ATENDER_HOMOLOGACIONES', fecha: FECHA })).toBe(s2);
+  });
+
+  test('ATENDER_HOMOLOGACIONES no modifica un módulo en solo lectura', () => {
+    const conSolicitud = reducer(tractoConGenerico(), { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [solicitud] });
+    const enRevision = { ...conSolicitud, estado: 'EN_REVISION' as const };
+    expect(reducer(enRevision, { type: 'ATENDER_HOMOLOGACIONES', fecha: FECHA })).toBe(enRevision);
+  });
+
+  test('al eliminar el último ítem de un código se descarta su solicitud pendiente', () => {
+    const s1 = reducer(tractoConGenerico(), { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [solicitud] });
+    const s2 = reducer(s1, { type: 'ELIMINAR_ITEMS', ids: ['g'] });
+    expect(s2.solicitudesHomologacion).toEqual([]);
+  });
+
+  test('una solicitud pendiente impide finalizar: el paso 1 queda con validaciones pendientes', () => {
+    let s = reducer(tractoConGenerico(), { type: 'SOLICITAR_HOMOLOGACION', solicitudes: [solicitud] });
+    s = reducer(s, { type: 'FIJAR_ACEPTACION', tipo: 'TODOS' });
+    expect(validarFinalizacion(s, () => [GENERICO])).toContain('El paso 1 tiene validaciones pendientes');
+  });
+});

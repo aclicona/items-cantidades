@@ -1,6 +1,7 @@
 import { ArrowDownUp, DollarSign, Download, FileSpreadsheet, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { calcularPareto, calcularTotales, ordenarItems, precioReferenteUnitario, valorTotalItem } from '../../domain/calculos';
+import { codigosPendientes, crearSolicitudes } from '../../domain/homologacion';
 import type { Apu, Item } from '../../domain/types';
 import { ETIQUETA_FUENTE } from '../../domain/types';
 import { determinarMetodologia, validarContinuidad, type Metodologia, type ReferenciaItem, type ResultadoContinuidad } from '../../domain/validaciones';
@@ -28,17 +29,19 @@ const FILTRABLES: ReadonlyArray<[Columna, string]> = [
   ['moneda', 'Moneda del ítem'],
 ];
 
-type EstadoApu = 'BIN' | 'HOMOLOGADO' | 'GENERICO' | 'POR_SELECCIONAR' | 'SIN_APU';
+type EstadoApu = 'BIN' | 'PENDIENTE' | 'HOMOLOGADO' | 'GENERICO' | 'POR_SELECCIONAR' | 'SIN_APU';
 const INSIGNIA: Readonly<Record<EstadoApu, readonly [string, string]>> = {
   BIN: ['Tipo BIN — No aplica APU', 'insignia--gris'],
+  PENDIENTE: ['Pendiente de homologación', 'insignia--ambar'],
   HOMOLOGADO: ['Homologado', 'insignia--bosque'],
   GENERICO: ['Genérico', 'insignia--citrico'],
   POR_SELECCIONAR: ['Seleccionar APU', 'insignia--naranja'],
   SIN_APU: ['Sin APU', 'insignia--roja'],
 };
 
-function estadoApu(item: Item, apus: readonly Apu[]): EstadoApu {
+function estadoApu(item: Item, apus: readonly Apu[], pendientes: ReadonlySet<number>): EstadoApu {
   if (item.clasificacion === 'BIN') return 'BIN';
+  if (pendientes.has(item.codigo) && !apus.some((a) => a.tipo === 'HOMOLOGADO')) return 'PENDIENTE';
   const elegido = apus.find((a) => a.id === item.apuSeleccionadoId);
   if (elegido) return elegido.tipo;
   return apus.length > 0 ? 'POR_SELECCIONAR' : 'SIN_APU';
@@ -55,8 +58,8 @@ interface Props {
 /** Qué APU exige cada metodología (HU #1060517 C1, #1084527, #1056825 C6). Los BIN nunca requieren APU. */
 const REGLA_APU: Readonly<Record<Metodologia, string>> = {
   A: '',
-  B: 'Todos los ítems de obra o servicio requieren APU: homologado si existe, si no genérico. Los bienes (BIN) no requieren APU.',
-  C: 'Tracto sucesivo: solo los ítems Pareto de obra o servicio requieren APU homologado; los demás admiten APU genérico u homologado. Los bienes (BIN) no requieren APU.',
+  B: 'Todos los ítems de obra o servicio requieren APU (homologado si existe, si no genérico) y su valor como precio referente. Los bienes (BIN) no requieren APU.',
+  C: 'Tracto sucesivo: los ítems de obra o servicio usan el valor de su APU como precio referente; los del Pareto requieren APU homologado (si solo tienen genérico, se solicita la homologación al equipo GIP). Los bienes (BIN) no requieren APU.',
   D: 'Renovación: todos los ítems de obra o servicio requieren APU (homologado si existe) y precio referente «Otras fuentes internas». Los bienes (BIN) no requieren APU.',
 };
 
@@ -76,6 +79,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
 
   // Memoizado: Pareto y orden se recalculan solo cuando cambian los ítems (#1083998).
   const pareto = useMemo(() => calcularPareto(estado.items), [estado.items]);
+  const pendientes = useMemo(() => codigosPendientes(estado.solicitudesHomologacion), [estado.solicitudesHomologacion]);
   const ordenados = useMemo(() => ordenarItems(estado.items), [estado.items]);
   const { costoDirecto } = useMemo(() => calcularTotales(estado.items, estado.aiu), [estado.items, estado.aiu]);
 
@@ -116,12 +120,30 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
     }
   };
 
-  // Siempre se muestra el resultado: con incumplimientos para corregir o, si todo cumple, para confirmar el avance.
   // Si todo se cumple avanza sin ventana; si no, muestra solo lo que hay que corregir.
   const continuar = () => {
-    const resultado = validarContinuidad(estado.items, estado.datos, apusDe);
+    const resultado = validarContinuidad(estado.items, estado.datos, apusDe, pendientes);
     if (resultado.aprobado) onContinuar();
     else setValidaciones(resultado);
+  };
+  // HU #1059057 C1-C4 y #1084527 C7: se envía desde la misma ventana, que se actualiza con los ítems en espera.
+  const solicitarHomologacion = (refs: readonly ReferenciaItem[]) => {
+    const afectados = estado.items.filter(
+      (i) => !pendientes.has(i.codigo) && refs.some((r) => r.codigo === i.codigo && r.grupo === i.grupo.trim()),
+    );
+    const solicitudes = crearSolicitudes(afectados, apusDe, { fecha: new Date().toISOString(), solicitante: 'Requeridor' });
+    if (solicitudes.length === 0) {
+      toasts.error(
+        afectados.length === 0
+          ? 'La homologación de estos ítems ya fue solicitada.'
+          : 'Estos ítems no tienen APU genérico para homologar. Edite cada ítem y cree primero su APU genérico.',
+      );
+      return;
+    }
+    dispatch({ type: 'SOLICITAR_HOMOLOGACION', solicitudes });
+    toasts.exito('Solicitud de homologación enviada al equipo GIP');
+    const enEspera = new Set([...pendientes, ...solicitudes.map((s) => s.codigo)]);
+    setValidaciones(validarContinuidad(estado.items, estado.datos, apusDe, enEspera));
   };
   const editarDesdeValidaciones = (ref: ReferenciaItem) => {
     const item = estado.items.find((i) => i.codigo === ref.codigo && i.grupo.trim() === ref.grupo);
@@ -277,7 +299,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
               {visibles.map((i) => {
                 const esPareto = pareto.has(i.id);
                 const valor = valorTotalItem(i);
-                const [texto, clase] = INSIGNIA[estadoApu(i, apusDe(i.codigo))];
+                const [texto, clase] = INSIGNIA[estadoApu(i, apusDe(i.codigo), pendientes)];
                 return (
                   <tr key={i.id} className={esPareto ? 'fila--pareto' : undefined}>
                     <td className="col-check">
@@ -352,7 +374,12 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
         }}
       />
       <CargaMasivaModal abierto={cargaMasiva} onCerrar={() => setCargaMasiva(false)} />
-      <ValidacionesModal resultado={validaciones} onCerrar={() => setValidaciones(null)} onEditarItem={editarDesdeValidaciones} />
+      <ValidacionesModal
+        resultado={validaciones}
+        onCerrar={() => setValidaciones(null)}
+        onEditarItem={editarDesdeValidaciones}
+        onSolicitarHomologacion={editable ? solicitarHomologacion : undefined}
+      />
     </>
   );
 }

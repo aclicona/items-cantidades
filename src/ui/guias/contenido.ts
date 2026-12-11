@@ -45,7 +45,7 @@ export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
     {
       objetivo: 'acciones-item',
       titulo: 'Estado del APU de cada ítem',
-      texto: 'La insignia indica si el ítem tiene APU homologado, genérico, por seleccionar o sin APU. El lápiz abre la edición para elegirlo.',
+      texto: 'La insignia indica si el ítem tiene APU homologado, genérico, por seleccionar, sin APU o pendiente de homologación. El lápiz abre la edición para elegirlo.',
     },
     {
       objetivo: 'continuar',

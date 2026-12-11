@@ -128,6 +128,21 @@ export interface EstadoProceso {
   readonly aiuHabilitado?: boolean;
   /** PDF de APU generado automáticamente al llegar al paso 5 (solo metadatos; el archivo se arma al descargarlo). */
   readonly documentoApu?: RegistroDocumentoApu | null;
+  /** Solicitudes de homologación de APU al equipo GIP (HU #1059057). Ausente en datos guardados antes. */
+  readonly solicitudesHomologacion?: readonly SolicitudHomologacion[];
+}
+
+/** Registro de una solicitud de homologación (HU #1059057 C4). */
+export interface SolicitudHomologacion {
+  readonly codigo: number;
+  /** APU genérico que se pide homologar (copia, porque queda inactivo al homologarse). */
+  readonly apuGenerico: Apu;
+  readonly fecha: string;
+  readonly solicitante: string;
+  readonly estado: 'PENDIENTE' | 'ATENDIDA';
+  readonly fechaRespuesta?: string;
+  /** APU creado por el equipo GIP con su propio código (HU #1093825). */
+  readonly apuHomologado?: Apu;
 }
 
 export interface RegistroDocumentoApu {

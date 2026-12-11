@@ -1,6 +1,8 @@
 /** Validaciones de ítem, de continuidad al paso 2 y de finalización. Ver docs/SPEC.md §6.2, §6.4 y §10. */
 import { validarAiu } from './aiu';
 import { calcularPareto, normalizarSubgrupo, precioReferenteUnitario } from './calculos';
+import { fuenteDeApu, fuentesPermitidas } from './fuentes';
+import { codigosPendientes } from './homologacion';
 import type { Apu, DatosProceso, EstadoProceso, FuentePrecio, Item } from './types';
 import { ETIQUETA_FUENTE } from './types';
 
@@ -66,6 +68,10 @@ export const MSG_PRIORIDAD_HOMOLOGADO =
   'Existen APU homologados disponibles para este ítem. Por prioridad metodológica no puede usar APU genérico; debe seleccionar un APU homologado.';
 export const MSG_SER_SIN_APLICATIVO = 'Los ítems de obra/servicio no deben registrar valor en el campo Aplicativo bienes';
 export const MSG_OBSERVACIONES_OBLIGATORIAS = 'Diligencie las observaciones: describa las fuentes de los valores de referencia y las consideraciones relevantes';
+export const MSG_FUENTE_SOLO_APU =
+  'En este proceso, el precio referente de los ítems de obra o servicio debe ser el valor de su APU (homologado o genérico)';
+export const MSG_FUENTE_RENOVACION =
+  'En una renovación, el precio referente de los ítems de obra o servicio debe ser el valor de su APU u «Otras fuentes internas»';
 export const MSG_JUSTIFICACION_BIN = 'Para ítems BIN con fuente distinta a Aplicativo de bienes, justifique en Observaciones';
 export const MAX_DECIMALES = 2;
 
@@ -124,6 +130,12 @@ export function validarItemDetallado(item: Item, existentes: readonly Item[], op
   const metodologia = opciones.manual?.metodologia;
   if (metodologia !== undefined && metodologia !== 'A' && item.clasificacion !== 'BIN' && apus.length > 0 && seleccionado === undefined) {
     agregar('apu', 'Seleccione el APU del ítem: en este proceso los ítems de obra o servicio con APU disponible deben tener uno seleccionado');
+  }
+  const fuente = item.fuentePrecio;
+  if (metodologia !== undefined && metodologia !== 'A' && item.clasificacion !== 'BIN' && fuente !== null && fuente !== 'APLICATIVO_BIENES') {
+    if (!fuentesPermitidas(item.clasificacion, metodologia, apus.length > 0).includes(fuente)) {
+      agregar('fuentePrecio', metodologia === 'D' ? MSG_FUENTE_RENOVACION : MSG_FUENTE_SOLO_APU);
+    }
   }
 
   const duplicado = existentes.some(
@@ -208,7 +220,9 @@ export type CodigoValidacion =
   | 'A'
   | 'B'
   | 'SELECCION_APU'
+  | 'PRECIO_APU'
   | 'C_PARETO'
+  | 'C_PARETO_PENDIENTE'
   | 'C_NO_PARETO'
   | 'D_VALOR_APU'
   | 'D_HISTORICO';
@@ -263,6 +277,17 @@ const TEXTOS: Readonly<Record<Exclude<CodigoValidacion, 'SIN_ITEMS' | 'SUBGRUPO'
     titulo: 'APU sin seleccionar o mal seleccionado',
     ok: 'Todos los ítems tienen el APU correcto seleccionado.',
     accion: 'Edite cada ítem y seleccione su APU. Si hay uno homologado disponible, debe elegir ese.',
+  },
+  PRECIO_APU: {
+    titulo: 'Precio referente distinto del valor del APU',
+    ok: 'Los ítems de obra o servicio usan el valor de su APU como precio referente.',
+    accion:
+      'En este proceso, el precio referente de obra o servicio debe ser el valor del APU seleccionado. Edite cada ítem y elija «Valor APU homologado» o «Valor APU genéricos», según su APU.',
+  },
+  C_PARETO_PENDIENTE: {
+    titulo: 'Ítems en espera de homologación',
+    ok: 'No hay solicitudes de homologación pendientes.',
+    accion: 'Se solicitó la homologación de su APU. En espera de respuesta del equipo GIP: puede seguir editando, pero no avanzar hasta que se homologue.',
   },
   C_PARETO: {
     titulo: 'Ítems del Pareto sin APU homologado',
@@ -326,8 +351,11 @@ function validacionPrecio(items: readonly Item[]): ResultadoValidacion {
   );
 }
 
-/** Validaciones de APU según el proceso (#1060517 C1, #1084527 C2-C6). Los BIN quedan fuera (#1084477). */
-function validacionesApu(metodologia: Metodologia, items: readonly Item[], apusDe: BuscarApus): ResultadoValidacion[] {
+/**
+ * Validaciones de APU según el proceso (#1060517 C1, #1084527 C2-C7, #984743 C3). Los BIN quedan fuera (#1084477).
+ * `pendientes`: códigos con solicitud de homologación sin respuesta del equipo GIP (#1059057 C3).
+ */
+function validacionesApu(metodologia: Metodologia, items: readonly Item[], apusDe: BuscarApus, pendientes: ReadonlySet<number>): ResultadoValidacion[] {
   if (metodologia === 'A') return [];
   const apuItems = items.filter((i) => i.clasificacion !== 'BIN');
   const sinApuDisponible = (i: Item) => apusDe(i.codigo).length === 0;
@@ -338,16 +366,25 @@ function validacionesApu(metodologia: Metodologia, items: readonly Item[], apusD
     return seleccionado === null || (seleccionado.tipo === 'GENERICO' && tieneHomologado(i));
   };
   const seleccion = resultado('SELECCION_APU', apuItems.filter((i) => !sinApuDisponible(i) && seleccionIncorrecta(i)));
+  // Precio referente = valor del APU elegido (#984743 C3). Sin APU elegido lo reporta «Selección APU».
+  const precioDistintoDelApu = (i: Item) => {
+    const seleccionado = apuSeleccionado(i, apusDe);
+    return seleccionado !== null && i.fuentePrecio !== fuenteDeApu(seleccionado.tipo);
+  };
+  const precio = resultado('PRECIO_APU', apuItems.filter(precioDistintoDelApu));
 
-  if (metodologia === 'B') return [resultado('B', apuItems.filter(sinApuDisponible)), seleccion];
+  if (metodologia === 'B') return [resultado('B', apuItems.filter(sinApuDisponible)), seleccion, precio];
   if (metodologia === 'C') {
     // Tracto sucesivo: solo los ítems Pareto exigen homologado (#1056825 C6). Si el homologado existe pero no
     // está seleccionado lo reporta «Selección APU»; aquí quedan los que requieren solicitar la homologación.
     const pareto = calcularPareto(items);
+    const paretoSinHomologado = apuItems.filter((i) => pareto.has(i.id) && !tieneHomologado(i));
     return [
-      resultado('C_PARETO', apuItems.filter((i) => pareto.has(i.id) && !tieneHomologado(i))),
+      resultado('C_PARETO', paretoSinHomologado.filter((i) => !pendientes.has(i.codigo))),
+      resultado('C_PARETO_PENDIENTE', paretoSinHomologado.filter((i) => pendientes.has(i.codigo))),
       resultado('C_NO_PARETO', apuItems.filter((i) => !pareto.has(i.id) && sinApuDisponible(i))),
       seleccion,
+      precio,
     ];
   }
   // Renovación: APU disponible, precio referente «Otras fuentes internas» (deroga el «histórico diligenciado»).
@@ -367,7 +404,12 @@ function validacionesBienes(items: readonly Item[]): ResultadoValidacion[] {
 }
 
 /** Validaciones al pulsar «Continuar» en el paso 1 (#1060517, #1084527). */
-export function validarContinuidad(items: readonly Item[], datos: DatosProceso, apusDe: BuscarApus): ResultadoContinuidad {
+export function validarContinuidad(
+  items: readonly Item[],
+  datos: DatosProceso,
+  apusDe: BuscarApus,
+  pendientes: ReadonlySet<number> = new Set(),
+): ResultadoContinuidad {
   const metodologia = determinarMetodologia(datos);
   if (items.length === 0) {
     const vacio: ResultadoValidacion = {
@@ -383,7 +425,7 @@ export function validarContinuidad(items: readonly Item[], datos: DatosProceso, 
   const todos = [
     validacionPrecio(items),
     validacionSubgrupos(items),
-    ...validacionesApu(metodologia, items, apusDe),
+    ...validacionesApu(metodologia, items, apusDe, pendientes),
     ...validacionesBienes(items),
   ];
   return { metodologia, aprobado: todos.every((r) => r.cumple), resultados: todos };
@@ -392,7 +434,7 @@ export function validarContinuidad(items: readonly Item[], datos: DatosProceso, 
 /** Requisitos para «Guardar y enviar a revisión» (paso 5). Retorna los pendientes. */
 export function validarFinalizacion(estado: EstadoProceso, apusDe: BuscarApus): readonly string[] {
   const pendientes: string[] = [];
-  if (!validarContinuidad(estado.items, estado.datos, apusDe).aprobado) {
+  if (!validarContinuidad(estado.items, estado.datos, apusDe, codigosPendientes(estado.solicitudesHomologacion)).aprobado) {
     pendientes.push('El paso 1 tiene validaciones pendientes');
   }
   if (estado.tipoAceptacion === null) pendientes.push('Seleccione el tipo de aceptación (paso 4)');

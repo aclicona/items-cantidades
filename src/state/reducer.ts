@@ -1,5 +1,6 @@
 /** Transiciones inmutables del módulo. Ver docs/SPEC.md §2. */
 import { CONFIG_AIU_DEFECTO, claveAiu } from '../domain/calculos';
+import { aplicarHomologacionItems, atenderSolicitudes, codigosPendientes, podarSolicitudes } from '../domain/homologacion';
 import { extraerAiuDeItems } from '../domain/plantilla';
 import type {
   Adjunto,
@@ -9,6 +10,7 @@ import type {
   EstadoProceso,
   Item,
   RegistroDocumentoApu,
+  SolicitudHomologacion,
   TipoAceptacion,
 } from '../domain/types';
 
@@ -30,7 +32,9 @@ export type Accion =
   | { type: 'ENVIAR_REVISION'; fecha: string }
   | { type: 'REVISAR'; rol: string; comentario: string; fecha: string }
   | { type: 'RECHAZAR'; rol: string; comentario: string; fecha: string }
-  | { type: 'VOLVER_A_EDICION'; fecha: string };
+  | { type: 'VOLVER_A_EDICION'; fecha: string }
+  | { type: 'SOLICITAR_HOMOLOGACION'; solicitudes: readonly SolicitudHomologacion[] }
+  | { type: 'ATENDER_HOMOLOGACIONES'; fecha: string };
 
 const EDITABLES: readonly EstadoModulo[] = ['EN_EDICION', 'RECHAZADO'];
 
@@ -61,6 +65,23 @@ function podarAiu(items: readonly Item[], aiu: EstadoProceso['aiu']): EstadoProc
   return Object.fromEntries(Object.entries(aiu).filter(([clave]) => vigentes.has(clave)));
 }
 
+/** Registra solicitudes nuevas; ignora códigos que ya esperan respuesta del equipo GIP. */
+function solicitarHomologacion(estado: EstadoProceso, nuevas: readonly SolicitudHomologacion[]): EstadoProceso {
+  const previas = estado.solicitudesHomologacion ?? [];
+  const pendientes = codigosPendientes(previas);
+  const agregar = nuevas.filter((s) => !pendientes.has(s.codigo));
+  return agregar.length === 0 ? estado : { ...estado, solicitudesHomologacion: [...previas, ...agregar] };
+}
+
+/** Respuesta simulada del equipo GIP: homologa lo pendiente y lleva los ítems al APU homologado. */
+function atenderHomologaciones(estado: EstadoProceso, fecha: string): EstadoProceso {
+  const previas = estado.solicitudesHomologacion ?? [];
+  if (codigosPendientes(previas).size === 0) return estado;
+  const solicitudes = atenderSolicitudes(previas, fecha);
+  const recientes = solicitudes.filter((s, i) => s !== previas[i]);
+  return { ...estado, solicitudesHomologacion: solicitudes, items: aplicarHomologacionItems(estado.items, recientes) };
+}
+
 export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
   switch (accion.type) {
     case 'CARGAR':
@@ -82,7 +103,8 @@ export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
       return soloEditable(estado, () => {
         const ids = new Set(accion.ids);
         const items = estado.items.filter((i) => !ids.has(i.id));
-        return { ...estado, items, aiu: podarAiu(items, estado.aiu) };
+        const solicitudes = podarSolicitudes(estado.solicitudesHomologacion, items);
+        return { ...estado, items, aiu: podarAiu(items, estado.aiu), ...(solicitudes ? { solicitudesHomologacion: solicitudes } : {}) };
       });
 
     case 'ANEXAR_ITEMS':
@@ -178,6 +200,13 @@ export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
           { fecha: accion.fecha, rol: 'Requeridor', decision: 'REABIERTO', comentario: 'El Requeridor volvió el módulo a «En edición»' },
         ],
       };
+
+    case 'SOLICITAR_HOMOLOGACION':
+      return soloEditable(estado, () => solicitarHomologacion(estado, accion.solicitudes));
+
+    case 'ATENDER_HOMOLOGACIONES':
+      // Cambia APU y precios de los ítems: solo con el módulo en edición (en el piloto no llega en revisión).
+      return soloEditable(estado, () => atenderHomologaciones(estado, accion.fecha));
 
     default:
       return estado;

@@ -32,9 +32,10 @@ describe('validaciones del modal Agregar/Editar ítem', () => {
     const sinApu = crearItem({ observaciones: 'Cotización', valorConsultaMercado: 100 });
     for (const metodologia of ['B', 'C', 'D'] as const) {
       const errores = validarItemDetallado(sinApu, [], { manual: { metodologia }, apus: [H] });
-      expect(errores.map((e) => e.campo)).toEqual(['apu']);
+      // Además del APU, «investigación del mercado» no es una fuente admitida para obra o servicio con APU.
+      expect(errores.map((e) => e.campo)).toEqual(['apu', 'fuentePrecio']);
       expect(errores[0].mensaje).toContain('Seleccione el APU del ítem');
-      expect(errores[0].mensaje).not.toMatch(/tipo [A-D]|metodolog/i);
+      for (const e of errores) expect(e.mensaje).not.toMatch(/tipo [A-D]|metodolog/i);
     }
     expect(validarItemDetallado(sinApu, [], { manual: { metodologia: 'A' }, apus: [H] })).toEqual([]);
     expect(validarItemDetallado(sinApu, [], { manual: { metodologia: 'B' }, apus: [] })).toEqual([]);
