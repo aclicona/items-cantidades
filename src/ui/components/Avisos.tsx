@@ -1,10 +1,17 @@
 import { CircleAlert, Info, MessageCircleWarning } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+interface AvisoDestacadoProps {
+  readonly children: ReactNode;
+  readonly detalle?: ReactNode;
+  /** «pareto»: franja ámbar para el aviso de ítems Pareto que requieren APU. */
+  readonly tono?: 'normal' | 'pareto';
+}
+
 /** Aviso destacado con ícono grande (p. ej. ítems Pareto requieren APU). */
-export function AvisoDestacado({ children, detalle }: { readonly children: ReactNode; readonly detalle?: ReactNode }) {
+export function AvisoDestacado({ children, detalle, tono = 'normal' }: AvisoDestacadoProps) {
   return (
-    <div className="aviso-destacado" role="note">
+    <div className={tono === 'pareto' ? 'aviso-destacado aviso-destacado--pareto' : 'aviso-destacado'} role="note">
       <CircleAlert size={40} />
       <div>
         <span>{children}</span>

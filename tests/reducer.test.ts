@@ -197,3 +197,33 @@ describe('REGISTRAR_DOCUMENTO_APU (PDF APU del paso 5)', () => {
     expect(reducer(s, { type: 'REGISTRAR_DOCUMENTO_APU', documento: null }).documentoApu).toBeNull();
   });
 });
+
+describe('VOLVER_A_EDICION (botón «Editar» de la barra de estado)', () => {
+  const enRevision = () => reducer(conItems(), { type: 'ENVIAR_REVISION', fecha: FECHA });
+
+  test('desde «En revisión» vuelve a «En edición», editable y con registro en el historial', () => {
+    const editado = reducer(enRevision(), { type: 'VOLVER_A_EDICION', fecha: FECHA });
+    expect(editado.estado).toBe('EN_EDICION');
+    expect(esEditable(editado.estado)).toBe(true);
+    expect(editado.historial.map((h) => h.decision)).toEqual(['ENVIADO', 'REABIERTO']);
+    expect(editado.historial[1].rol).toBe('Requeridor');
+  });
+
+  test('desde «Finalizado» conserva ítems y configuración', () => {
+    const finalizado = reducer(enRevision(), { type: 'REVISAR', rol: 'Negociador', comentario: 'OK', fecha: FECHA });
+    const editado = reducer(finalizado, { type: 'VOLVER_A_EDICION', fecha: FECHA });
+    expect(editado.estado).toBe('EN_EDICION');
+    expect(editado.items).toBe(finalizado.items);
+    expect(editado.aiu).toBe(finalizado.aiu);
+  });
+
+  test('en «En edición» no hace nada', () => {
+    const estado = conItems();
+    expect(reducer(estado, { type: 'VOLVER_A_EDICION', fecha: FECHA })).toBe(estado);
+  });
+
+  test('en «Rechazado» no hace nada: ya es editable y no debe registrar «Devuelto a edición»', () => {
+    const rechazado = reducer(enRevision(), { type: 'RECHAZAR', rol: 'Negociador', comentario: 'Ajustar', fecha: FECHA });
+    expect(reducer(rechazado, { type: 'VOLVER_A_EDICION', fecha: FECHA })).toBe(rechazado);
+  });
+});

@@ -46,12 +46,17 @@ Estados (#995452, #1078400, #1082079):
 
 ```
 En edición ──Enviar a revisión──▶ En revisión ──Revisado (último revisor)──▶ Finalizado
-     ▲                               │
-     └──────────Rechazar─────────────┘ (estado Rechazado → editable por el Requeridor)
+     ▲  ▲                            │  │                                         │
+     │  └──────────Rechazar──────────┘  │ (estado Rechazado → editable)           │
+     └──────────────Editar (Requeridor)─┴─────────────────────────────────────────┘
 ```
 
 - Solo en **En edición** (o **Rechazado**) se habilitan: Agregar ítem, Cargar plantilla, Editar,
   Eliminar, edición de pasos 2-5 (#1075900, #985882).
+- **Editar** (barra «Estado del documento», solo Requeridor, solo en **En revisión** o **Finalizado**):
+  previa confirmación, devuelve el módulo a **En edición** conservando ítems, A&U, reajuste,
+  aceptación y adjuntos; registra «Devuelto a edición» en el historial y deja todos los pasos
+  accesibles. Debe enviarse de nuevo a revisión con «Guardar y finalizar».
 - En cualquier otro estado el módulo se muestra **en solo lectura**, con el listado visible
   (#1101667 criterio 4). La descarga de plantilla con datos y del documento sigue disponible.
 - El piloto configura la secuencia de revisión como `Requeridor → Negociador`.
@@ -171,7 +176,7 @@ Fuente externa · Consulta mercado · Precio referente unitario · Valor total �
 - **Observaciones obligatorias** en todo ítem agregado o editado en el modal (en BIN con fuente ≠
   Aplicativo de bienes prevalece el mensaje de justificación). La carga masiva no lo exige.
 - Con metodología B, C o D, un SER/OBR con APU disponibles exige seleccionar uno: «Seleccione el APU
-  del ítem: la metodología tipo X exige APU…».
+  del ítem: en este proceso los ítems de obra o servicio con APU disponible deben tener uno seleccionado».
 - TRM y valores de referencia admiten **máximo 2 decimales** (también en la carga masiva y en «Asignar TRM»).
 - «Guardar» siempre está habilitado: al pulsarlo muestra el resumen de errores arriba, marca cada
   campo inválido y lleva el foco al primero. Los campos obligatorios se marcan con `*`.
@@ -228,6 +233,11 @@ Comportamiento:
 Se ejecutan al pulsar **Continuar** y siempre se muestra el modal de validaciones: si alguna falla,
 indica qué corregir y no se avanza; si todas pasan, confirma «El listado cumple todas las
 validaciones» y avanza solo con **«Continuar al paso 2»** («Revisar listado» se queda en el paso 1).
+**Actualización:** si todas las validaciones se cumplen, «Continuar» avanza directamente al paso 2 sin
+ventana. Si hay incumplimientos se abre la ventana compacta **«Antes de continuar»**: muestra solo los
+puntos por corregir (agrupados en «Presupuesto» y «Datos de los ítems» cuando hay de ambos), cada uno
+con un título en lenguaje del usuario, la acción a seguir y los ítems afectados como fichas que abren el
+ítem para editarlo (máximo 12 visibles y «+N más»). No usa la jerga «Tipo A/B/C/D» ni códigos internos.
 
 1. **Subgrupo «todos o ninguno»**: «En los grupos [lista] todos los ítems deben tener subgrupo o
    ninguno debe tenerlo. Revise los ítems: [códigos].»
@@ -245,14 +255,25 @@ validaciones» y avanza solo con **«Continuar al paso 2»** («Revisar listado�
 |---|---|---|
 | A — Valor referencia | Precio referente unitario > 0 (ítems BIN con fuente Aplicativo de bienes admiten 0) | todos |
 | B — Todos con APU | Cada ítem tiene ≥ 1 APU disponible en la BD | SER/OBR |
-| Selección APU | Ítem con APU disponibles pero ninguno seleccionado | SER/OBR (B, C; en D lo cubre «D — Valor APU») |
-| C — Pareto homologado | Ítem Pareto con APU seleccionado de tipo HOMOLOGADO | SER/OBR Pareto |
-| C — No Pareto con APU | Ítem no Pareto con algún APU disponible | SER/OBR no Pareto |
-| D — Valor APU | APU seleccionado | SER/OBR |
-| D — Histórico | «Otras fuentes internas» > 0 | SER/OBR |
+| Selección APU | Ítem con APU disponibles sin selección, o con genérico seleccionado existiendo un homologado (#1084527 C2) | SER/OBR (B, C, D) |
+| C — Pareto homologado | Ítem Pareto sin APU homologado disponible → «Solicitar homologación al equipo GIP» (si el homologado existe pero no está seleccionado, lo reporta «Selección APU») | SER/OBR Pareto |
+| C — No Pareto con APU | Ítem no Pareto con algún APU disponible (genérico u homologado) | SER/OBR no Pareto |
+| D — Valor APU | Ítem con algún APU disponible en la BD | SER/OBR |
+| D — Histórico | Precio referente unitario = «Otras fuentes internas» (#1084527 C6; ya no se exige el valor histórico) | SER/OBR |
 
-Mensajes con formato `✅ / ❌ <Código validación> — <título>: <detalle>` y lista
-`• <código> - Grupo <grupo>`.
+**Qué ítems exigen APU homologado** (validado contra la colección GenIA: HU #1060517, #1084527,
+#1056825 C6, #984727, #1084477 y Bug #1102211):
+
+- **Tracto sucesivo / recurrente, nueva necesidad, categoría con APU (C):** solo los ítems **Pareto**
+  de obra o servicio (el Pareto se calcula sin BIN). Los ítems SER/OBR fuera del Pareto admiten APU
+  genérico u homologado (homologado si existe). El modal del ítem no bloquea el genérico: la exigencia se
+  evalúa al pulsar «Continuar» con el Pareto de la lista completa.
+- **Sin tracto sucesivo (B) y renovación con o sin tracto sucesivo (D):** ningún ítem exige
+  homologado; todos los SER/OBR requieren algún APU y, si existe un homologado, debe seleccionarse.
+- **Categoría sin APU (A) y bienes (BIN) en cualquier metodología:** no requieren APU.
+
+Cada incumplimiento se presenta como «título + acción + fichas de ítems» (ver `TEXTOS` en
+`src/domain/validaciones.ts`); los códigos A/B/C/D son internos y no se muestran.
 
 ---
 
@@ -311,6 +332,10 @@ Libro `003-Ítems y cantidades (presupuestación) <CRW>.xlsx`:
 
 ## 12. Requisitos no funcionales
 
+- Colores dentro de la paleta EPM: verdes corporativos para acciones e insignias de APU (homologado
+  en verde bosque, genérico en verde cítrico), notas informativas con borde verde cítrico y foco de
+  teclado en verde oscuro; el ámbar/naranja de la paleta complementaria se usa solo como acento
+  (aviso de ítems Pareto, «Seleccionar APU», estados pendientes). No se usan azules.
 - El encabezado principal y la tarjeta «Estado del documento» (barra de estado + pasos) quedan
   fijos arriba al desplazarse; tras ~100 px se compactan y vuelven a su tamaño cerca del inicio. En
   pantallas de menos de 640 px de alto la tarjeta deja de ser fija.
@@ -358,7 +383,7 @@ de la plantilla real `items_y_cantidades0021.xlsx` y del documento real `003-Ít
 | Código GIP | Selecciona el APU del ítem; si no existe para el ítem, la fila se rechaza y se cuenta en «Registros GIP no encontrados» |
 | Prioridad APU | Si el ítem tiene APU homologados disponibles, no se permite seleccionar un APU genérico |
 | SER/OBR | No registran valor en «Aplicativo de bienes» ni lo usan como fuente |
-| Validaciones | Modal con pestañas «Validaciones de presupuesto» (A, Subgrupo, B/C/D, Selección APU) y «Validaciones de ítems» (BIN con Aplicativo de bienes ≥ 0, justificación BIN) |
+| Validaciones | Sin ventana si todo se cumple; si no, ventana «Antes de continuar» con solo los incumplimientos («Presupuesto»: precio referente, subgrupos, APU, Selección APU; «Datos de los ítems»: bienes) y fichas para editar cada ítem |
 | Paso 2 | Pregunta «¿Los ítems tienen administración y utilidad?»; con «Sí», cada grupo indica si tiene A&U (§7), porcentajes por Grupo + Subgrupo + Clasificación y carga de la memoria de cálculo en el mismo paso; «Cancelar administración y utilidad» descarta porcentajes y memoria |
 | Paso 3 | La memoria de cálculo del reajuste se carga en el paso 3 cuando el valor es > 0 |
 | Paso 4 | Tres tarjetas seleccionables |

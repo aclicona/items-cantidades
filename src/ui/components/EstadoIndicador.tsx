@@ -8,6 +8,7 @@ const TONO_POR_VALOR: Readonly<Record<string, Tono>> = {
   FINALIZADO: 'ok',
   REVISADO: 'ok',
   RECHAZADO: 'rechazado',
+  REABIERTO: 'pendiente',
 };
 
 const TEXTO: Readonly<Record<string, string>> = {
@@ -17,6 +18,7 @@ const TEXTO: Readonly<Record<string, string>> = {
   FINALIZADO: 'Finalizado',
   REVISADO: 'Revisado',
   RECHAZADO: 'Rechazado',
+  REABIERTO: 'Devuelto a edición',
 };
 
 interface Props {

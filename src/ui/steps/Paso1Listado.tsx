@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { calcularPareto, calcularTotales, ordenarItems, precioReferenteUnitario, valorTotalItem } from '../../domain/calculos';
 import type { Apu, Item } from '../../domain/types';
 import { ETIQUETA_FUENTE } from '../../domain/types';
-import { validarContinuidad, type ResultadoContinuidad } from '../../domain/validaciones';
+import { determinarMetodologia, validarContinuidad, type Metodologia, type ReferenciaItem, type ResultadoContinuidad } from '../../domain/validaciones';
 import { itemsDemo } from '../../data/demo';
 import { useProceso } from '../../state/ProcesoContext';
 import { AvisoDestacado } from '../components/Avisos';
@@ -31,8 +31,8 @@ const FILTRABLES: ReadonlyArray<[Columna, string]> = [
 type EstadoApu = 'BIN' | 'HOMOLOGADO' | 'GENERICO' | 'POR_SELECCIONAR' | 'SIN_APU';
 const INSIGNIA: Readonly<Record<EstadoApu, readonly [string, string]>> = {
   BIN: ['Tipo BIN — No aplica APU', 'insignia--gris'],
-  HOMOLOGADO: ['Homologado', 'insignia--azul'],
-  GENERICO: ['Genérico', 'insignia--verde'],
+  HOMOLOGADO: ['Homologado', 'insignia--bosque'],
+  GENERICO: ['Genérico', 'insignia--citrico'],
   POR_SELECCIONAR: ['Seleccionar APU', 'insignia--naranja'],
   SIN_APU: ['Sin APU', 'insignia--roja'],
 };
@@ -51,6 +51,14 @@ interface Props {
   readonly onContinuar: () => void;
   readonly onDescargarDocumento: () => void;
 }
+
+/** Qué APU exige cada metodología (HU #1060517 C1, #1084527, #1056825 C6). Los BIN nunca requieren APU. */
+const REGLA_APU: Readonly<Record<Metodologia, string>> = {
+  A: '',
+  B: 'Todos los ítems de obra o servicio requieren APU: homologado si existe, si no genérico. Los bienes (BIN) no requieren APU.',
+  C: 'Tracto sucesivo: solo los ítems Pareto de obra o servicio requieren APU homologado; los demás admiten APU genérico u homologado. Los bienes (BIN) no requieren APU.',
+  D: 'Renovación: todos los ítems de obra o servicio requieren APU (homologado si existe) y precio referente «Otras fuentes internas». Los bienes (BIN) no requieren APU.',
+};
 
 /** Paso 1 V2 — Listado artículos y cantidades (#930449, #908330, #908329, #1094478, #1084477). */
 export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
@@ -109,7 +117,17 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
   };
 
   // Siempre se muestra el resultado: con incumplimientos para corregir o, si todo cumple, para confirmar el avance.
-  const continuar = () => setValidaciones(validarContinuidad(estado.items, estado.datos, apusDe));
+  // Si todo se cumple avanza sin ventana; si no, muestra solo lo que hay que corregir.
+  const continuar = () => {
+    const resultado = validarContinuidad(estado.items, estado.datos, apusDe);
+    if (resultado.aprobado) onContinuar();
+    else setValidaciones(resultado);
+  };
+  const editarDesdeValidaciones = (ref: ReferenciaItem) => {
+    const item = estado.items.find((i) => i.codigo === ref.codigo && i.grupo.trim() === ref.grupo);
+    setValidaciones(null);
+    if (item) setModalItem({ abierto: true, item });
+  };
 
   const precioCelda = (i: Item) => {
     const apus = apusDe(i.codigo);
@@ -136,7 +154,16 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
   return (
     <>
       {estado.datos.categoriaAplicaApu ? (
-        <AvisoDestacado detalle="El PDF con los APU seleccionados se genera automáticamente al llegar al paso 5 (documentos soporte).">
+        <AvisoDestacado
+          tono="pareto"
+          detalle={
+            <>
+              {REGLA_APU[determinarMetodologia(estado.datos)]} Los ítems Pareto se resaltan con{' '}
+              <span className="leyenda-pareto" aria-hidden="true" /> fondo verde. El PDF con los APU seleccionados se genera automáticamente al llegar
+              al paso 5 (documentos soporte).
+            </>
+          }
+        >
           Los ítems clasificados como Pareto para tu proceso de contratación requieren la elaboración de APU
         </AvisoDestacado>
       ) : (
@@ -158,7 +185,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
           <button type="button" className="boton boton--secundario" onClick={() => setCargaMasiva(true)} data-guia="carga-masiva">
             <FileSpreadsheet size={18} /> Carga masiva
           </button>
-          <button type="button" className="boton boton--azul acciones-listado__derecha" disabled={estado.items.length === 0} onClick={descargarIndice}>
+          <button type="button" className="boton boton--secundario acciones-listado__derecha" disabled={estado.items.length === 0} onClick={descargarIndice}>
             <Download size={18} /> Descargar Índice APU
           </button>
         </div>
@@ -325,14 +352,7 @@ export function Paso1Listado({ onContinuar, onDescargarDocumento }: Props) {
         }}
       />
       <CargaMasivaModal abierto={cargaMasiva} onCerrar={() => setCargaMasiva(false)} />
-      <ValidacionesModal
-        resultado={validaciones}
-        onCerrar={() => setValidaciones(null)}
-        onContinuar={() => {
-          setValidaciones(null);
-          onContinuar();
-        }}
-      />
+      <ValidacionesModal resultado={validaciones} onCerrar={() => setValidaciones(null)} onEditarItem={editarDesdeValidaciones} />
     </>
   );
 }

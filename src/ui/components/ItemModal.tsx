@@ -376,7 +376,7 @@ export function ItemModal({ abierto, item, onCerrar, onGuardar }: Props) {
             <h3 className="subtitulo">Valores de referencia</h3>
             {apuObligatorio && (
               <Nota tipo="info">
-                La metodología tipo <strong>{metodologia}</strong> exige seleccionar el APU de los ítems de obra o servicio que lo tienen disponible.
+                En este proceso, los ítems de obra o servicio con APU disponible deben tener uno seleccionado.
               </Nota>
             )}
             {!esBin && errorDe('apu')}

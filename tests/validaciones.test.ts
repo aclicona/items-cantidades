@@ -157,17 +157,116 @@ describe('validarContinuidad', () => {
     expect(r.resultados.find((x) => x.codigo === 'C_NO_PARETO')?.cumple).toBe(true);
   });
 
-  test('metodología D: exige APU seleccionado e histórico de otras fuentes internas', () => {
-    const item = crearItem({ codigo: 7, apuSeleccionadoId: HOMOLOGADO.id, valorOtrasFuentesInternas: null });
-    const r = validarContinuidad([item], { ...DATOS_BASE, tipoSolicitud: 'RENOVACION' }, apusDe({ 7: [HOMOLOGADO] }));
-    expect(r.metodologia).toBe('D');
-    expect(r.resultados.find((x) => x.codigo === 'D_VALOR_APU')?.cumple).toBe(true);
-    expect(r.resultados.find((x) => x.codigo === 'D_HISTORICO')?.items.map((i) => i.codigo)).toEqual([7]);
-  });
 
   test('sin ítems no permite continuar', () => {
     const r = validarContinuidad([], DATOS_BASE, apusDe({}));
     expect(r.aprobado).toBe(false);
     expect(r.resultados[0].codigo).toBe('SIN_ITEMS');
+  });
+});
+
+/** Reglas documentadas en la colección GenIA: HU #1060517 (tabla A/B/C/D), HU #1084527 (Selección APU y
+ *  Tipo D vigentes desde 2026-08-19), HU #1056825 criterio 6, HU #984727 (Pareto sin BIN) y Bug #1102211. */
+describe('validarContinuidad — qué ítems exigen APU homologado (documentación GenIA)', () => {
+  const apusDe = (mapa: Record<number, Apu[]>) => (codigo: number) => mapa[codigo] ?? [];
+  const TRACTO: DatosProceso = { ...DATOS_BASE, tractoSucesivo: true };
+  const RENOVACION: DatosProceso = { ...DATOS_BASE, tipoSolicitud: 'RENOVACION' };
+  const codigos = (r: ReturnType<typeof validarContinuidad>, codigo: string) =>
+    r.resultados.find((x) => x.codigo === codigo)?.items.map((i) => i.codigo);
+
+  test('tracto sucesivo (C): solo el ítem Pareto exige homologado; fuera del Pareto basta el genérico y el BIN no participa', () => {
+    const pareto = crearItem({ codigo: 1, valorConsultaMercado: 100_000, apuSeleccionadoId: GENERICO.id });
+    const noPareto = crearItem({ codigo: 2, valorConsultaMercado: 1, apuSeleccionadoId: GENERICO.id });
+    const bin = crearItem({ codigo: 3, clasificacion: 'BIN', fuentePrecio: 'APLICATIVO_BIENES', valorAplicativoBienes: 9_000_000 });
+    const r = validarContinuidad([pareto, noPareto, bin], TRACTO, apusDe({ 1: [GENERICO], 2: [GENERICO] }));
+    expect(r.metodologia).toBe('C');
+    expect(codigos(r, 'C_PARETO')).toEqual([1]);
+    expect(r.resultados.find((x) => x.codigo === 'C_PARETO')?.detalle).toContain('homologación al equipo GIP');
+    expect(codigos(r, 'C_NO_PARETO')).toEqual([]);
+    expect(codigos(r, 'SELECCION_APU')).toEqual([]);
+  });
+
+  test('tracto sucesivo (C): Pareto con homologado y genérico disponibles y el homologado seleccionado cumple', () => {
+    const pareto = crearItem({ codigo: 1, valorConsultaMercado: 100_000, apuSeleccionadoId: HOMOLOGADO.id });
+    const r = validarContinuidad([pareto], TRACTO, apusDe({ 1: [GENERICO, HOMOLOGADO] }));
+    expect(r.aprobado).toBe(true);
+  });
+
+  test('tracto sucesivo (C): Pareto con homologado disponible pero genérico seleccionado va a Selección APU, no a solicitud de homologación', () => {
+    const pareto = crearItem({ codigo: 1, valorConsultaMercado: 100_000, apuSeleccionadoId: GENERICO.id });
+    const r = validarContinuidad([pareto], TRACTO, apusDe({ 1: [GENERICO, HOMOLOGADO] }));
+    expect(codigos(r, 'C_PARETO')).toEqual([]);
+    expect(codigos(r, 'SELECCION_APU')).toEqual([1]);
+    expect(r.aprobado).toBe(false);
+  });
+
+  test('tracto sucesivo (C): ítem Pareto sin ningún APU tampoco cumple (no tiene homologado)', () => {
+    const pareto = crearItem({ codigo: 1, valorConsultaMercado: 100_000 });
+    const r = validarContinuidad([pareto], TRACTO, apusDe({}));
+    expect(codigos(r, 'C_PARETO')).toEqual([1]);
+    expect(codigos(r, 'C_NO_PARETO')).toEqual([]);
+  });
+
+  test('sin tracto sucesivo (B): ningún ítem exige homologado, pero el genérico no vale si existe un homologado', () => {
+    const conAmbos = crearItem({ codigo: 1, valorConsultaMercado: 100_000, apuSeleccionadoId: GENERICO.id });
+    const soloGenerico = crearItem({ codigo: 2, valorConsultaMercado: 100_000, apuSeleccionadoId: GENERICO.id });
+    const r = validarContinuidad([conAmbos, soloGenerico], DATOS_BASE, apusDe({ 1: [GENERICO, HOMOLOGADO], 2: [GENERICO] }));
+    expect(r.metodologia).toBe('B');
+    expect(codigos(r, 'SELECCION_APU')).toEqual([1]);
+    expect(codigos(r, 'B')).toEqual([]);
+  });
+
+  test('renovación (D): D-Valor APU solo lista ítems sin APU en la base; la falta de selección va a Selección APU', () => {
+    const sinApu = crearItem({ codigo: 1, fuentePrecio: 'OTRAS_FUENTES_INTERNAS', valorOtrasFuentesInternas: 10 });
+    const sinSeleccion = crearItem({ codigo: 2, fuentePrecio: 'OTRAS_FUENTES_INTERNAS', valorOtrasFuentesInternas: 10 });
+    const r = validarContinuidad([sinApu, sinSeleccion], RENOVACION, apusDe({ 2: [GENERICO, HOMOLOGADO] }));
+    expect(r.metodologia).toBe('D');
+    expect(codigos(r, 'D_VALOR_APU')).toEqual([1]);
+    expect(codigos(r, 'SELECCION_APU')).toEqual([2]);
+    expect(codigos(r, 'D_HISTORICO')).toEqual([]);
+  });
+
+  test('renovación (D): D-Histórico exige «Otras fuentes internas» como precio referente, no solo el valor diligenciado', () => {
+    const fuenteApu = crearItem({ codigo: 1, apuSeleccionadoId: HOMOLOGADO.id, valorOtrasFuentesInternas: 500, fuentePrecio: 'APU_HOMOLOGADO', valorApuHomologado: 500 });
+    const fuenteHistorica = crearItem({ codigo: 2, apuSeleccionadoId: HOMOLOGADO.id, fuentePrecio: 'OTRAS_FUENTES_INTERNAS', valorOtrasFuentesInternas: 500 });
+    const r = validarContinuidad([fuenteApu, fuenteHistorica], RENOVACION, apusDe({ 1: [HOMOLOGADO], 2: [HOMOLOGADO] }));
+    expect(codigos(r, 'D_HISTORICO')).toEqual([1]);
+    expect(codigos(r, 'D_VALOR_APU')).toEqual([]);
+    expect(codigos(r, 'SELECCION_APU')).toEqual([]);
+  });
+});
+
+describe('validarContinuidad — mensajes claros para el usuario', () => {
+  const apusDe = (mapa: Record<number, Apu[]>) => (codigo: number) => mapa[codigo] ?? [];
+  const PROCESOS: ReadonlyArray<[string, DatosProceso]> = [
+    ['sin APU', { ...DATOS_BASE, categoriaAplicaApu: false }],
+    ['instalación única', DATOS_BASE],
+    ['tracto sucesivo', { ...DATOS_BASE, tractoSucesivo: true }],
+    ['renovación', { ...DATOS_BASE, tipoSolicitud: 'RENOVACION' }],
+  ];
+
+  test.each(PROCESOS)('proceso %s: ningún mensaje usa la jerga «tipo A/B/C/D», «metodología» ni códigos internos', (_, datos) => {
+    const items = [
+      crearItem({ codigo: 1, valorConsultaMercado: 100_000 }),
+      crearItem({ codigo: 2, fuentePrecio: null }),
+      crearItem({ codigo: 3, clasificacion: 'BIN', fuentePrecio: 'FUENTE_EXTERNA', valorFuenteExterna: 5 }),
+    ];
+    for (const conjunto of [items, []]) {
+      const r = validarContinuidad(conjunto, datos, apusDe({ 1: [GENERICO, HOMOLOGADO] }));
+      for (const v of r.resultados) {
+        expect(`${v.titulo} ${v.detalle}`).not.toMatch(/\btipo [A-D]\b|metodolog|C[-_]PARETO|SELECCION_APU|[A-D] — /i);
+      }
+    }
+  });
+
+  test('«todos o ninguno» de subgrupos lista los ítems del grupo que no tienen subgrupo', () => {
+    const conSub = crearItem({ codigo: 1, grupo: 'ZONA NORTE', subgrupo: 'Obra civil' });
+    const sinSub = crearItem({ codigo: 2, grupo: 'ZONA NORTE', subgrupo: '' });
+    const otroGrupo = crearItem({ codigo: 3, grupo: 'ZONA SUR', subgrupo: '' });
+    const r = validarContinuidad([conSub, sinSub, otroGrupo], { ...DATOS_BASE, categoriaAplicaApu: false }, apusDe({}));
+    const subgrupo = r.resultados.find((x) => x.codigo === 'SUBGRUPO');
+    expect(subgrupo?.cumple).toBe(false);
+    expect(subgrupo?.items).toEqual([{ codigo: 2, grupo: 'ZONA NORTE' }]);
+    expect(subgrupo?.detalle).toContain('ZONA NORTE');
   });
 });

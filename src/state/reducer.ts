@@ -29,7 +29,8 @@ export type Accion =
   | { type: 'QUITAR_ADJUNTO'; id: string }
   | { type: 'ENVIAR_REVISION'; fecha: string }
   | { type: 'REVISAR'; rol: string; comentario: string; fecha: string }
-  | { type: 'RECHAZAR'; rol: string; comentario: string; fecha: string };
+  | { type: 'RECHAZAR'; rol: string; comentario: string; fecha: string }
+  | { type: 'VOLVER_A_EDICION'; fecha: string };
 
 const EDITABLES: readonly EstadoModulo[] = ['EN_EDICION', 'RECHAZADO'];
 
@@ -164,6 +165,18 @@ export function reducer(estado: EstadoProceso, accion: Accion): EstadoProceso {
         ...estado,
         estado: 'RECHAZADO',
         historial: [...estado.historial, { fecha: accion.fecha, rol: accion.rol, decision: 'RECHAZADO', comentario: accion.comentario }],
+      };
+
+    case 'VOLVER_A_EDICION':
+      // «Editar»: el Requeridor retoma un módulo en revisión o finalizado; debe enviarlo de nuevo a revisión.
+      if (estado.estado !== 'EN_REVISION' && estado.estado !== 'FINALIZADO') return estado;
+      return {
+        ...estado,
+        estado: 'EN_EDICION',
+        historial: [
+          ...estado.historial,
+          { fecha: accion.fecha, rol: 'Requeridor', decision: 'REABIERTO', comentario: 'El Requeridor volvió el módulo a «En edición»' },
+        ],
       };
 
     default:

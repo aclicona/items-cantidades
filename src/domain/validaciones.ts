@@ -123,7 +123,7 @@ export function validarItemDetallado(item: Item, existentes: readonly Item[], op
   }
   const metodologia = opciones.manual?.metodologia;
   if (metodologia !== undefined && metodologia !== 'A' && item.clasificacion !== 'BIN' && apus.length > 0 && seleccionado === undefined) {
-    agregar('apu', `Seleccione el APU del ítem: la metodología tipo ${metodologia} exige APU para los ítems de obra o servicio que lo tienen disponible`);
+    agregar('apu', 'Seleccione el APU del ítem: en este proceso los ítems de obra o servicio con APU disponible deben tener uno seleccionado');
   }
 
   const duplicado = existentes.some(
@@ -243,22 +243,55 @@ export type BuscarApus = (codigo: number) => readonly Apu[];
 
 const ref = (i: Item): ReferenciaItem => ({ codigo: i.codigo, grupo: i.grupo.trim() });
 
-function resultado(
-  codigo: CodigoValidacion,
-  titulo: string,
-  fallidos: readonly Item[],
-  okDetalle: string,
-  falloDetalle: (n: number) => string,
-): ResultadoValidacion {
+/** Texto de cada validación en lenguaje del usuario: qué falla y qué hacer (sin jerga de metodología). */
+interface Texto {
+  readonly titulo: string;
+  readonly ok: string;
+  readonly accion: string;
+}
+
+const CREAR_APU = 'Edite cada ítem y cree un APU genérico con el botón ➕ junto a «APU genérico».';
+
+const TEXTOS: Readonly<Record<Exclude<CodigoValidacion, 'SIN_ITEMS' | 'SUBGRUPO'>, Texto>> = {
+  A: {
+    titulo: 'Ítems sin precio referente unitario',
+    ok: 'Todos los ítems tienen precio referente unitario.',
+    accion: 'Edite cada ítem y seleccione la fuente del precio referente unitario.',
+  },
+  B: { titulo: 'Ítems de obra o servicio sin APU', ok: 'Todos los ítems de obra o servicio tienen APU.', accion: CREAR_APU },
+  SELECCION_APU: {
+    titulo: 'APU sin seleccionar o mal seleccionado',
+    ok: 'Todos los ítems tienen el APU correcto seleccionado.',
+    accion: 'Edite cada ítem y seleccione su APU. Si hay uno homologado disponible, debe elegir ese.',
+  },
+  C_PARETO: {
+    titulo: 'Ítems del Pareto sin APU homologado',
+    ok: 'Todos los ítems del Pareto tienen APU homologado.',
+    accion: 'En un proceso de tracto sucesivo, los ítems del Pareto requieren APU homologado: solicite la homologación al equipo GIP.',
+  },
+  C_NO_PARETO: { titulo: 'Ítems fuera del Pareto sin APU', ok: 'Los ítems fuera del Pareto tienen APU genérico u homologado.', accion: CREAR_APU },
+  D_VALOR_APU: { titulo: 'Ítems de obra o servicio sin APU', ok: 'Todos los ítems de obra o servicio tienen APU.', accion: CREAR_APU },
+  D_HISTORICO: {
+    titulo: 'Precio referente distinto de «Otras fuentes internas»',
+    ok: 'Todos los ítems de obra o servicio usan «Otras fuentes internas» como precio referente.',
+    accion: 'En una renovación, el precio referente de obra o servicio debe ser «Otras fuentes internas» (valor del contrato anterior). Edite cada ítem y selecciónela.',
+  },
+  BIN_APLICATIVO: {
+    titulo: 'Bienes sin valor en el aplicativo de bienes',
+    ok: 'Todos los bienes tienen valor en el aplicativo de bienes.',
+    accion: 'Edite cada bien y registre el valor del aplicativo de bienes (admite cero).',
+  },
+  BIN: {
+    titulo: 'Bienes sin justificación del precio',
+    ok: 'Los bienes con otra fuente de precio están justificados.',
+    accion: 'Si la fuente del precio no es el aplicativo de bienes, justifíquela en Observaciones.',
+  },
+};
+
+function resultado(codigo: keyof typeof TEXTOS, fallidos: readonly Item[]): ResultadoValidacion {
+  const texto = TEXTOS[codigo];
   const cumple = fallidos.length === 0;
-  return {
-    codigo,
-    ambito: ambitoDe(codigo),
-    titulo,
-    cumple,
-    detalle: cumple ? okDetalle : falloDetalle(fallidos.length),
-    items: fallidos.map(ref),
-  };
+  return { codigo, ambito: ambitoDe(codigo), titulo: texto.titulo, cumple, detalle: cumple ? texto.ok : texto.accion, items: fallidos.map(ref) };
 }
 
 function apuSeleccionado(item: Item, apusDe: BuscarApus): Apu | null {
@@ -266,130 +299,93 @@ function apuSeleccionado(item: Item, apusDe: BuscarApus): Apu | null {
   return apusDe(item.codigo).find((a) => a.id === item.apuSeleccionadoId) ?? null;
 }
 
+function validacionSubgrupos(items: readonly Item[]): ResultadoValidacion {
+  const falla = validarSubgrupos(items);
+  const grupos = new Set(falla?.grupos ?? []);
+  const sinSubgrupo = items.filter((i) => grupos.has(i.grupo.trim()) && normalizarSubgrupo(i.subgrupo) === '');
+  return {
+    codigo: 'SUBGRUPO',
+    ambito: 'PRESUPUESTO',
+    titulo: 'Subgrupos incompletos',
+    cumple: falla === null,
+    detalle:
+      falla === null
+        ? 'En cada grupo, todos los ítems tienen subgrupo o ninguno lo tiene.'
+        : `En ${[...grupos].join(', ')} todos los ítems deben tener subgrupo o ninguno. Asigne subgrupo a estos ítems o quíteselo a los demás.`,
+    items: sinSubgrupo.map(ref),
+  };
+}
+
+function validacionPrecio(items: readonly Item[]): ResultadoValidacion {
+  return resultado(
+    'A',
+    items.filter((i) => {
+      const precio = precioReferenteUnitario(i);
+      return precio === null || (i.clasificacion === 'BIN' ? precio < 0 : precio <= 0);
+    }),
+  );
+}
+
+/** Validaciones de APU según el proceso (#1060517 C1, #1084527 C2-C6). Los BIN quedan fuera (#1084477). */
+function validacionesApu(metodologia: Metodologia, items: readonly Item[], apusDe: BuscarApus): ResultadoValidacion[] {
+  if (metodologia === 'A') return [];
+  const apuItems = items.filter((i) => i.clasificacion !== 'BIN');
+  const sinApuDisponible = (i: Item) => apusDe(i.codigo).length === 0;
+  const tieneHomologado = (i: Item) => apusDe(i.codigo).some((a) => a.tipo === 'HOMOLOGADO');
+  // Selección APU: sin selección, o genérico seleccionado existiendo un homologado.
+  const seleccionIncorrecta = (i: Item) => {
+    const seleccionado = apuSeleccionado(i, apusDe);
+    return seleccionado === null || (seleccionado.tipo === 'GENERICO' && tieneHomologado(i));
+  };
+  const seleccion = resultado('SELECCION_APU', apuItems.filter((i) => !sinApuDisponible(i) && seleccionIncorrecta(i)));
+
+  if (metodologia === 'B') return [resultado('B', apuItems.filter(sinApuDisponible)), seleccion];
+  if (metodologia === 'C') {
+    // Tracto sucesivo: solo los ítems Pareto exigen homologado (#1056825 C6). Si el homologado existe pero no
+    // está seleccionado lo reporta «Selección APU»; aquí quedan los que requieren solicitar la homologación.
+    const pareto = calcularPareto(items);
+    return [
+      resultado('C_PARETO', apuItems.filter((i) => pareto.has(i.id) && !tieneHomologado(i))),
+      resultado('C_NO_PARETO', apuItems.filter((i) => !pareto.has(i.id) && sinApuDisponible(i))),
+      seleccion,
+    ];
+  }
+  // Renovación: APU disponible, precio referente «Otras fuentes internas» (deroga el «histórico diligenciado»).
+  return [
+    resultado('D_VALOR_APU', apuItems.filter(sinApuDisponible)),
+    resultado('D_HISTORICO', apuItems.filter((i) => i.fuentePrecio !== 'OTRAS_FUENTES_INTERNAS')),
+    seleccion,
+  ];
+}
+
+function validacionesBienes(items: readonly Item[]): ResultadoValidacion[] {
+  const bienes = items.filter((i) => i.clasificacion === 'BIN');
+  return [
+    resultado('BIN_APLICATIVO', bienes.filter((i) => !((i.valorAplicativoBienes ?? -1) >= 0))),
+    resultado('BIN', bienes.filter((i) => i.fuentePrecio !== 'APLICATIVO_BIENES' && i.observaciones.trim() === '')),
+  ];
+}
+
 /** Validaciones al pulsar «Continuar» en el paso 1 (#1060517, #1084527). */
-export function validarContinuidad(
-  items: readonly Item[],
-  datos: DatosProceso,
-  apusDe: BuscarApus,
-): ResultadoContinuidad {
+export function validarContinuidad(items: readonly Item[], datos: DatosProceso, apusDe: BuscarApus): ResultadoContinuidad {
   const metodologia = determinarMetodologia(datos);
   if (items.length === 0) {
     const vacio: ResultadoValidacion = {
       codigo: 'SIN_ITEMS',
       ambito: 'PRESUPUESTO',
-      titulo: 'Listado',
+      titulo: 'El listado no tiene ítems',
       cumple: false,
       detalle: 'Agregue al menos un ítem para continuar.',
       items: [],
     };
     return { metodologia, aprobado: false, resultados: [vacio] };
   }
-
-  const subgrupo = validarSubgrupos(items);
-  const resultados: ResultadoValidacion[] = [
-    resultado(
-      'A',
-      'Valor Referencia',
-      items.filter((i) => {
-        const precio = precioReferenteUnitario(i);
-        return precio === null || (i.clasificacion === 'BIN' ? precio < 0 : precio <= 0);
-      }),
-      "Todos los ítems tienen el campo 'Precio Referente Unitario' diligenciado.",
-      (n) => `Hay ${n} ítem(s) sin 'Precio Referente Unitario' diligenciado:`,
-    ),
-    {
-      codigo: 'SUBGRUPO',
-      ambito: 'PRESUPUESTO',
-      titulo: 'Subgrupo — Todos o Ninguno',
-      cumple: subgrupo === null,
-      detalle: subgrupo?.mensaje ?? 'Todos los grupos cumplen con la regla de subgrupos.',
-      items: [],
-    },
+  const todos = [
+    validacionPrecio(items),
+    validacionSubgrupos(items),
+    ...validacionesApu(metodologia, items, apusDe),
+    ...validacionesBienes(items),
   ];
-  const validacionesItems: ResultadoValidacion[] = [
-    resultado(
-      'BIN_APLICATIVO',
-      'Aplicativo de bienes',
-      items.filter((i) => i.clasificacion === 'BIN' && !((i.valorAplicativoBienes ?? -1) >= 0)),
-      'Todos los ítems clasificados como BIEN tienen valor en el Aplicativo de bienes.',
-      () => 'Todos los ítems clasificados como BIEN deben tener un valor en el Aplicativo de bienes mayor o igual a 0.',
-    ),
-    resultado(
-      'BIN',
-      'Justificación BIN',
-      items.filter((i) => i.clasificacion === 'BIN' && i.fuentePrecio !== 'APLICATIVO_BIENES' && i.observaciones.trim() === ''),
-      'Los ítems BIN con fuente distinta a Aplicativo de bienes tienen justificación en Observaciones.',
-      (n) => `Hay ${n} ítem(s) BIN con fuente distinta a Aplicativo de bienes sin justificación en Observaciones:`,
-    ),
-  ];
-
-  const apuItems = items.filter((i) => i.clasificacion !== 'BIN');
-  const sinApuDisponible = (i: Item) => apusDe(i.codigo).length === 0;
-  const seleccionPendiente = apuItems.filter((i) => !sinApuDisponible(i) && apuSeleccionado(i, apusDe) === null);
-  const resultadoSeleccion = resultado(
-    'SELECCION_APU',
-    'Selección APU',
-    seleccionPendiente,
-    'Todos los ítems tienen el APU correcto seleccionado.',
-    (n) => `Hay ${n} ítem(s) con APU disponibles sin seleccionar. Edita cada ítem (✏️) y selecciona el APU:`,
-  );
-
-  if (metodologia === 'B') {
-    resultados.push(
-      resultado(
-        'B',
-        'Todos con APU',
-        apuItems.filter(sinApuDisponible),
-        'Todos los ítems tienen APU Genérico u Homologado asignado.',
-        (n) =>
-          `Hay ${n} ítem(s) sin ningún APU disponible en la base de datos. Edita cada ítem (✏️) y crea un APU Genérico desde el botón (➕) junto al campo "APU genérico":`,
-      ),
-      resultadoSeleccion,
-    );
-  }
-
-  if (metodologia === 'C') {
-    const pareto = calcularPareto(items);
-    resultados.push(
-      resultado(
-        'C_PARETO',
-        'Pareto Homologado',
-        apuItems.filter((i) => pareto.has(i.id) && apuSeleccionado(i, apusDe)?.tipo !== 'HOMOLOGADO'),
-        'Todos los ítems del Pareto tienen APU Homologado.',
-        (n) => `Hay ${n} ítem(s) que hace(n) parte del Pareto pero no tiene(n) APU Homologado seleccionado. Debe(n) ser Homologado(s) → Solicitar homologación al equipo GIP:`,
-      ),
-      resultado(
-        'C_NO_PARETO',
-        'No Pareto con APU',
-        apuItems.filter((i) => !pareto.has(i.id) && sinApuDisponible(i)),
-        'Los ítems fuera del Pareto tienen APU Genérico u Homologado asignado.',
-        (n) =>
-          `Hay ${n} ítem(s) que NO hace(n) parte del Pareto y no tiene(n) ningún APU disponible en la base de datos. Edita cada ítem (✏️) y crea un APU Genérico:`,
-      ),
-      resultadoSeleccion,
-    );
-  }
-
-  if (metodologia === 'D') {
-    resultados.push(
-      resultado(
-        'D_VALOR_APU',
-        'Valor APU',
-        apuItems.filter((i) => apuSeleccionado(i, apusDe) === null),
-        'Todos los ítems tienen valor de APU.',
-        (n) => `Hay ${n} ítem(s) sin APU seleccionado:`,
-      ),
-      resultado(
-        'D_HISTORICO',
-        'Histórico',
-        apuItems.filter((i) => !((i.valorOtrasFuentesInternas ?? 0) > 0)),
-        "Todos los ítems tienen 'Otras fuentes internas' (histórico) diligenciado.",
-        (n) => `Hay ${n} ítem(s) sin 'Otras fuentes internas' (histórico) diligenciado:`,
-      ),
-    );
-  }
-
-  const todos = [...resultados, ...validacionesItems];
   return { metodologia, aprobado: todos.every((r) => r.cumple), resultados: todos };
 }
 

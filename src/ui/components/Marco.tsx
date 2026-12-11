@@ -19,10 +19,11 @@ import {
   ListChecks,
   ListTodo,
   Menu,
+  Pencil,
   Tag,
   UserRound,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { calcularTotales } from '../../domain/calculos';
 import type { TipoSolicitud } from '../../domain/types';
 import { determinarMetodologia } from '../../domain/validaciones';
@@ -176,11 +177,28 @@ const INSTRUCCIONES: readonly string[] = [
 interface BarraEstadoProps {
   readonly ocultarInstrucciones?: boolean;
   readonly onAyuda: () => void;
+  /** Se llama después de devolver el módulo a «En edición» con el botón «Editar». */
+  readonly onEditado?: () => void;
 }
 
-export function BarraEstado({ ocultarInstrucciones = false, onAyuda }: BarraEstadoProps) {
-  const { estado } = useProceso();
-  const [modal, setModal] = useState<'instrucciones' | 'historial' | null>(null);
+const MENSAJE_EDITAR: Readonly<Partial<Record<string, string>>> = {
+  EN_REVISION: 'El módulo se retirará de la revisión en curso y volverá a «En edición».',
+  FINALIZADO: 'El módulo dejará de estar finalizado y volverá a «En edición».',
+};
+
+export function BarraEstado({ ocultarInstrucciones = false, onAyuda, onEditado }: BarraEstadoProps) {
+  const { estado, dispatch, rol } = useProceso();
+  const [modal, setModal] = useState<'instrucciones' | 'historial' | 'editar' | null>(null);
+  // «Editar» solo aparece para el Requeridor cuando el módulo está en solo lectura (en revisión o finalizado).
+  const puedeEditar = rol === 'Requeridor' && !esEditable(estado.estado);
+  // El botón «Editar» desaparece al volver a edición: el foco pasa a «Historial» para no perderse.
+  const historial = useRef<HTMLButtonElement>(null);
+  const editar = () => {
+    dispatch({ type: 'VOLVER_A_EDICION', fecha: new Date().toISOString() });
+    setModal(null);
+    onEditado?.();
+    window.requestAnimationFrame(() => historial.current?.focus());
+  };
   const totales = calcularTotales(estado.items, estado.aiu);
   const conAiu = totales.administracion + totales.utilidad > 0;
   const desglose = `Costo directo COP ${ENTERO.format(totales.costoDirecto)} + administración COP ${ENTERO.format(totales.administracion)} + utilidad COP ${ENTERO.format(totales.utilidad)}`;
@@ -195,12 +213,17 @@ export function BarraEstado({ ocultarInstrucciones = false, onAyuda }: BarraEsta
         {conAiu && <dd className="barra-estado__desglose">Incluye A&amp;U</dd>}
       </dl>
       <div className="barra-estado__acciones">
+        {puedeEditar && (
+          <button type="button" className="boton" onClick={() => setModal('editar')} data-guia="editar">
+            <Pencil size={20} /> Editar
+          </button>
+        )}
         {!ocultarInstrucciones && (
           <button type="button" className="boton boton--brillante" onClick={() => setModal('instrucciones')}>
             <BookText size={20} /> Instrucciones
           </button>
         )}
-        <button type="button" className="boton" onClick={() => setModal('historial')}>
+        <button ref={historial} type="button" className="boton" onClick={() => setModal('historial')}>
           <FileClock size={20} /> Historial
         </button>
         <button type="button" className="boton boton--secundario" onClick={onAyuda} title="Ver la ayuda de este paso">
@@ -213,6 +236,14 @@ export function BarraEstado({ ocultarInstrucciones = false, onAyuda }: BarraEsta
           {INSTRUCCIONES.map((t) => <li key={t}>{t}</li>)}
         </ol>
       </Modal>
+      <Confirmar
+        abierto={modal === 'editar'}
+        titulo="Volver a edición"
+        mensaje={`${MENSAJE_EDITAR[estado.estado] ?? 'El módulo volverá a «En edición».'} Podrá modificar los 5 pasos y deberá enviarlo de nuevo a revisión con «Guardar y finalizar».`}
+        textoConfirmar="Editar"
+        onConfirmar={editar}
+        onCancelar={() => setModal(null)}
+      />
       <Modal abierto={modal === 'historial'} titulo="Historial de revisión" onCerrar={() => setModal(null)}>
         {estado.historial.length === 0 ? (
           <p className="vacio">El módulo aún no se ha enviado a revisión.</p>

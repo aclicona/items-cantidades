@@ -1,107 +1,95 @@
-import { CircleCheck, SquareCheck, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { AmbitoValidacion, ResultadoContinuidad } from '../../domain/validaciones';
+import { CircleAlert, CircleCheck } from 'lucide-react';
+import type { AmbitoValidacion, ReferenciaItem, ResultadoContinuidad, ResultadoValidacion } from '../../domain/validaciones';
 import { Modal } from './Modal';
 
 interface Props {
+  /** Solo se muestra cuando hay incumplimientos: si todo se cumple, el paso 1 avanza directamente. */
   readonly resultado: ResultadoContinuidad | null;
   readonly onCerrar: () => void;
-  /** Si todas las validaciones se cumplen, el modal confirma y ofrece continuar al paso 2. */
-  readonly onContinuar?: () => void;
+  /** Abre el ítem para corregirlo desde la lista de afectados. */
+  readonly onEditarItem: (item: ReferenciaItem) => void;
 }
 
-const PESTANAS: ReadonlyArray<[AmbitoValidacion, string]> = [
-  ['PRESUPUESTO', 'Validaciones de presupuesto'],
-  ['ITEMS', 'Validaciones de ítems'],
+const SECCIONES: ReadonlyArray<[AmbitoValidacion, string]> = [
+  ['PRESUPUESTO', 'Presupuesto'],
+  ['ITEMS', 'Datos de los ítems'],
 ];
 
-/** Panel de validaciones V2: pestañas «presupuesto» e «ítems» (#1060517, #1084527). */
-export function ValidacionesModal({ resultado, onCerrar, onContinuar }: Props) {
-  const [pestana, setPestana] = useState<AmbitoValidacion>('PRESUPUESTO');
+/** Ítems visibles por validación; el resto se resume en «+N más» para mantener la ventana compacta. */
+const MAX_ITEMS_VISIBLES = 12;
 
-  // Mejora UX: abre en la pestaña que tiene incumplimientos.
-  useEffect(() => {
-    if (!resultado) return;
-    const conError = resultado.resultados.find((r) => !r.cumple);
-    setPestana(conError?.ambito ?? 'PRESUPUESTO');
-  }, [resultado]);
+function Problema({ r, onEditarItem }: { readonly r: ResultadoValidacion; readonly onEditarItem: Props['onEditarItem'] }) {
+  const ocultos = r.items.length - MAX_ITEMS_VISIBLES;
+  return (
+    <li className="problema">
+      <CircleAlert size={22} className="problema__icono" aria-hidden="true" />
+      <div className="problema__cuerpo">
+        <p className="problema__titulo">
+          {r.titulo}
+          {r.items.length > 0 && <span className="problema__conteo">{r.items.length}</span>}
+        </p>
+        <p className="problema__accion">{r.detalle}</p>
+        {r.items.length > 0 && (
+          <div className="problema__items" aria-label={`Ítems afectados: ${r.items.length}`}>
+            {r.items.slice(0, MAX_ITEMS_VISIBLES).map((i) => (
+              <button
+                key={`${i.codigo}-${i.grupo}`}
+                type="button"
+                className="ficha-item"
+                onClick={() => onEditarItem(i)}
+                title={`Editar el ítem ${i.codigo}`}
+              >
+                {i.codigo}
+                <span>{i.grupo || 'Sin grupo'}</span>
+              </button>
+            ))}
+            {ocultos > 0 && <span className="ficha-item ficha-item--resto">+{ocultos} más</span>}
+          </div>
+        )}
+      </div>
+    </li>
+  );
+}
 
+/** Ventana de incumplimientos al continuar del paso 1 (#1060517, #1084527): qué corregir y en qué ítems. */
+export function ValidacionesModal({ resultado, onCerrar, onEditarItem }: Props) {
   if (!resultado) return null;
-  const visibles = resultado.resultados.filter((r) => r.ambito === pestana);
-  const fallas = (ambito: AmbitoValidacion) => resultado.resultados.filter((r) => r.ambito === ambito && !r.cumple).length;
-  const confirmar = resultado.aprobado && onContinuar !== undefined;
+  const fallas = resultado.resultados.filter((r) => !r.cumple);
+  const cumplidas = resultado.resultados.length - fallas.length;
+  const secciones = SECCIONES.map(([ambito, etiqueta]) => [etiqueta, fallas.filter((r) => r.ambito === ambito)] as const).filter(
+    ([, lista]) => lista.length > 0,
+  );
 
   return (
     <Modal
       abierto
-      ancho="amplio"
-      titulo={`Validaciones — Metodología tipo ${resultado.metodologia}`}
+      titulo="Antes de continuar"
       onCerrar={onCerrar}
       pie={
-        confirmar ? (
-          <>
-            <button type="button" className="boton boton--secundario" onClick={onCerrar}>
-              Revisar listado
-            </button>
-            <button type="button" className="boton" onClick={onContinuar}>
-              Continuar al paso 2
-            </button>
-          </>
-        ) : (
-          <button type="button" className="boton" onClick={onCerrar}>
-            Cerrar
-          </button>
-        )
+        <button type="button" className="boton" onClick={onCerrar}>
+          Volver al listado
+        </button>
       }
     >
-      {confirmar && (
-        <div className="validaciones__exito" role="status">
-          <CircleCheck size={28} aria-hidden="true" />
-          <div>
-            <strong>El listado cumple todas las validaciones ({resultado.resultados.length}).</strong>
-            <span>Revise el detalle en las pestañas y confirme para continuar con administración y utilidad.</span>
-          </div>
-        </div>
-      )}
-      <div className="pestanas-pildora" role="tablist">
-        {PESTANAS.map(([ambito, etiqueta]) => {
-          const total = resultado.resultados.filter((r) => r.ambito === ambito).length;
-          return (
-            <button
-              key={ambito}
-              type="button"
-              role="tab"
-              aria-selected={pestana === ambito}
-              className={`pestana-pildora${pestana === ambito ? ' pestana-pildora--activa' : ''}`}
-              onClick={() => setPestana(ambito)}
-            >
-              {etiqueta} ({total}){fallas(ambito) > 0 && <span className="contador-error">{fallas(ambito)} por corregir</span>}
-            </button>
-          );
-        })}
-      </div>
-      <ul className="validaciones">
-        {visibles.map((r) => (
-          <li key={r.codigo} className={r.cumple ? 'validacion validacion--ok' : 'validacion validacion--error'}>
-            <span className="validacion__icono">{r.cumple ? <SquareCheck size={22} /> : <X size={24} strokeWidth={3} />}</span>
-            <div>
-              <strong>
-                {r.codigo.replace('_', '-')} — {r.titulo}:
-              </strong>{' '}
-              {r.detalle}
-              {!r.cumple && r.items.length > 0 && (
-                <ul className="validacion__items">
-                  {r.items.map((i) => (
-                    <li key={`${i.codigo}-${i.grupo}`}>
-                      • {i.codigo} - {i.grupo ? `Grupo ${i.grupo}` : 'Sin grupo'}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+      <p className="validaciones__resumen">
+        <strong>{fallas.length === 1 ? 'Hay 1 punto por corregir' : `Hay ${fallas.length} puntos por corregir`}</strong>
+        {cumplidas > 0 && (
+          <span>
+            <CircleCheck size={16} aria-hidden="true" /> {cumplidas} {cumplidas === 1 ? 'validación cumplida' : 'validaciones cumplidas'}
+          </span>
+        )}
+      </p>
+      {secciones.map(([etiqueta, lista]) => (
+        <section key={etiqueta} className="validaciones__seccion">
+          {secciones.length > 1 && <h3>{etiqueta}</h3>}
+          <ul className="problemas">
+            {lista.map((r) => (
+              <Problema key={r.codigo} r={r} onEditarItem={onEditarItem} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="validaciones__ayuda">Seleccione un ítem para editarlo. Al terminar, pulse «Continuar» de nuevo.</p>
     </Modal>
   );
 }

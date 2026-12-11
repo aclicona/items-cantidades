@@ -13,6 +13,11 @@ export type IdGuia = 'paso-1' | 'paso-2' | 'paso-3' | 'paso-4' | 'paso-5' | 'pre
 export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
   'paso-1': [
     {
+      objetivo: 'editar',
+      titulo: 'Volver a edición',
+      texto: 'El módulo está en revisión o finalizado. «Editar» lo devuelve a «En edición» para ajustarlo; luego debe enviarlo de nuevo a revisión.',
+    },
+    {
       objetivo: 'estado',
       titulo: 'Estado y presupuesto',
       texto: 'Aquí ve el estado del documento y el presupuesto estimado (costo directo más administración y utilidad), que se recalcula con cada cambio. «Historial» muestra las revisiones y «Ayuda» repite esta guía.',
@@ -45,7 +50,7 @@ export const GUIAS: Readonly<Record<IdGuia, readonly Indicacion[]>> = {
     {
       objetivo: 'continuar',
       titulo: 'Valide y continúe',
-      texto: 'Al continuar se ejecutan las validaciones de presupuesto e ítems. Si todo se cumple, confirme para pasar al paso 2; si no, verá qué ítems corregir.',
+      texto: 'Al continuar se validan el presupuesto y los ítems. Si todo se cumple pasa al paso 2; si no, verá qué corregir y podrá abrir cada ítem desde la ventana.',
     },
   ],
   'paso-2': [

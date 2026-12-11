@@ -26,7 +26,7 @@ Todos los campos con `*` son obligatorios, incluidas las **Observaciones**.
 - Subgrupo sin grupo → «Para asignar un subgrupo, primero seleccione el Grupo o zona.»
 - Repetir E1 (408493 en `ZONA CENTRO`) → «El ítem 408493 ya existe en el grupo ZONA CENTRO».
 - Cantidad `0` → «La cantidad debe ser mayor que cero».
-- Un SER sin APU seleccionado → «Seleccione el APU del ítem: la metodología tipo B exige APU…».
+- Un SER sin APU seleccionado → «Seleccione el APU del ítem: en este proceso los ítems de obra o servicio con APU disponible deben tener uno seleccionado».
 - Observaciones vacías en cualquier ítem → mensaje de campo obligatorio.
 - Cualquier valor con 3 decimales → «admite máximo 2 decimales».
 
@@ -39,7 +39,7 @@ Se cargan desde **Paso 1 → Carga masiva → Cárguela**. La fila 1 es el encab
 
 | Archivo | Qué prueba | Resultado esperado |
 |---|---|---|
-| `01-valido-flujo-completo.xlsx` | 10 ítems (8 SER con APU homologado, 2 BIN) en ZONA NORTE y ZONA ORIENTE (con subgrupos) y ZONA SUR (sin subgrupos). Algunos SER traen código GIP. | 10 cargados, 0 errores. «Continuar» aprueba todas las validaciones del paso 1 y muestra la confirmación. Base para recorrer los pasos 2 a 5 y ver el PDF de APU. |
+| `01-valido-flujo-completo.xlsx` | 10 ítems (8 SER con APU homologado, 2 BIN) en ZONA NORTE y ZONA ORIENTE (con subgrupos) y ZONA SUR (sin subgrupos). Algunos SER traen código GIP. | 10 cargados, 0 errores. «Continuar» aprueba todas las validaciones del paso 1 y pasa directamente al paso 2. Base para recorrer los pasos 2 a 5 y ver el PDF de APU. |
 | `02-errores-por-fila.xlsx` | Un error distinto por fila. | 2 cargados (filas 2 y 16) y 13 errores: código no numérico (3), artículo inexistente (4), cantidad 0 (5), fuente no permitida (6), BIN sin justificación (7), genérico con homologado disponible (8), BIN con fuente APU (9), fuente sin valor (10), 3 decimales (11), duplicado en el grupo (12), subgrupo sin grupo (13), % administración de 150 % (14), USD sin TRM (15). |
 | `03-codigos-gip.xlsx` | Códigos GIP de APU. | 2 cargados (filas 2 y 6). 3 errores GIP: APU de otro ítem (3), genérico en la columna de homologado (4), código inexistente (7). 1 de validación: genérico válido, pero el ítem tiene homologado (5). |
 | `04-subgrupos-todos-o-ninguno.xlsx` | Regla «todos o ninguno» por grupo; `Obra civil` y `OBRA CIVIL` cuentan como el mismo subgrupo. | 4 cargados y 1 error en la fila 4 (ítem de ZONA NORTE sin subgrupo). |

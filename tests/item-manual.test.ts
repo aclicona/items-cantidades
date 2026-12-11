@@ -33,7 +33,8 @@ describe('validaciones del modal Agregar/Editar ítem', () => {
     for (const metodologia of ['B', 'C', 'D'] as const) {
       const errores = validarItemDetallado(sinApu, [], { manual: { metodologia }, apus: [H] });
       expect(errores.map((e) => e.campo)).toEqual(['apu']);
-      expect(errores[0].mensaje).toContain(`metodología tipo ${metodologia}`);
+      expect(errores[0].mensaje).toContain('Seleccione el APU del ítem');
+      expect(errores[0].mensaje).not.toMatch(/tipo [A-D]|metodolog/i);
     }
     expect(validarItemDetallado(sinApu, [], { manual: { metodologia: 'A' }, apus: [H] })).toEqual([]);
     expect(validarItemDetallado(sinApu, [], { manual: { metodologia: 'B' }, apus: [] })).toEqual([]);

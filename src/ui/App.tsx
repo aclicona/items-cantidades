@@ -1,4 +1,4 @@
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Lock } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ETIQUETA_ESTADO } from '../domain/types';
 import { useProceso } from '../state/ProcesoContext';
@@ -110,6 +110,12 @@ function Pantalla() {
     }
   };
 
+  // El módulo ya estaba completo (se envió a revisión): todos los pasos quedan accesibles.
+  const alEditar = () => {
+    setAlcanzado(PASOS.length - 1);
+    toasts.exito('El módulo volvió a «En edición». Al terminar los ajustes, envíelo de nuevo con «Guardar y finalizar».');
+  };
+
   const volver = () => {
     if (previsualizando) setPrevisualizando(false);
     else if (paso > 0) setPaso(paso - 1);
@@ -129,18 +135,21 @@ function Pantalla() {
         {panelVisible && <PanelInformacion onReactivarAyudas={reactivarAyudas} />}
         <main className="principal">
           <div className="tarjeta cabecera-modulo">
-            <BarraEstado ocultarInstrucciones={previsualizando} onAyuda={() => setGuiaAbierta(idGuia)} />
+            <BarraEstado ocultarInstrucciones={previsualizando} onAyuda={() => setGuiaAbierta(idGuia)} onEditado={alEditar} />
+            {/* Dentro de la tarjeta fija (y oculto al compactar) para no desplazar la tabla: así el listado se
+                comporta igual en solo lectura que en edición. */}
+            {!editable && !previsualizando && (
+              <p className="cabecera-modulo__solo-lectura" role="note">
+                <Lock size={16} aria-hidden="true" /> Modo solo lectura: el módulo está {ETIQUETA_ESTADO[estado.estado].toLowerCase()} o el rol activo no
+                es el Requeridor.
+              </p>
+            )}
             {!previsualizando && <Stepper paso={paso} alcanzado={navegacionLibre ? PASOS.length : alcanzado} onIr={irA} />}
           </div>
           {previsualizando ? (
             <Previsualizacion nombreDocumento={documento} onVolver={() => setPrevisualizando(false)} onDescargar={descargarDocumento} />
           ) : (
             <>
-              {!editable && (
-                <p className="alerta alerta--info">
-                  Modo solo lectura: el módulo está {ETIQUETA_ESTADO[estado.estado].toLowerCase()} o el rol activo no es el Requeridor.
-                </p>
-              )}
               {paso === 0 && <Paso1Listado onContinuar={continuar} onDescargarDocumento={descargarDocumento} />}
               {paso === 1 && <Paso2Aiu onContinuar={continuar} />}
               {paso === 2 && <Paso3Reajuste onContinuar={continuar} />}

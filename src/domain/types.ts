@@ -91,7 +91,8 @@ export interface Adjunto {
 export interface RegistroRevision {
   readonly fecha: string;
   readonly rol: string;
-  readonly decision: 'ENVIADO' | 'REVISADO' | 'RECHAZADO';
+  /** REABIERTO: el Requeridor devolvió el módulo a «En edición» con el botón «Editar». */
+  readonly decision: 'ENVIADO' | 'REVISADO' | 'RECHAZADO' | 'REABIERTO';
   readonly comentario: string;
 }
 
